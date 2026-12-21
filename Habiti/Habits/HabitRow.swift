@@ -18,6 +18,8 @@ struct HabitRow: View {
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
     @State private var dragOffset: CGFloat = 0
+    @State private var celebration: (moment: FeedbackMoment, start: Date)?
+    @State private var showPause = false
 
     /// How far a swipe must travel to complete the row.
     private static let swipeThreshold: CGFloat = 80
@@ -26,8 +28,9 @@ struct HabitRow: View {
         let version = history.rules.version(on: day)
         let progress = history.progress(on: day)
         let measure = version.tracking.measure
-        let rowDone = isRowDone(progress: progress, measure: measure)
-        let fraction = rowFraction(progress: progress, measure: measure)
+        let quota = history.quotaProgress(containing: day)
+        let rowDone = quota?.isMet ?? isRowDone(progress: progress, measure: measure)
+        let fraction = quota.map { min(Double($0.doneCount) / Double(max($0.times, 1)), 1) } ?? rowFraction(progress: progress, measure: measure)
         let editable = LoggingWindow.canLog(day, today: today)
 
         HStack(spacing: 12) {
@@ -37,7 +40,7 @@ struct HabitRow: View {
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let trailing = trailingText(progress: progress, measure: measure) {
+            if let trailing = trailingText(progress: progress, measure: measure, quota: quota) {
                 Text(trailing)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -55,6 +58,12 @@ struct HabitRow: View {
                 .fill(rowDone ? AnyShapeStyle(HabitTint.color(for: habit).opacity(0.22)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
         }
         .contentShape(.rect(cornerRadius: 16))
+        .overlay {
+            // The row's celebration: ring burst or glass ripple (design Figure 3).
+            if let celebration {
+                RowCelebration(moment: celebration.moment, startedAt: celebration.start)
+            }
+        }
         .opacity(editable ? 1 : 0.45)
         .offset(x: dragOffset)
         .background(alignment: .leading) {
@@ -70,9 +79,17 @@ struct HabitRow: View {
         .onTapGesture { handle(.tap) }
         .gesture(rowSwipe)
         .contextMenu { menu(measure: measure) }
+        .sheet(isPresented: $showPause) {
+            PauseSheet(habit: habit)
+        }
+        .onChange(of: store.lastFeedback) { _, event in
+            guard let event, event.habitID == habit.id, event.day == day else { return }
+            if let eventSlot = event.slot, let slot, eventSlot != slot { return }
+            celebration = (event.moment, .now)
+        }
         .animation(.snappy, value: rowDone)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel(rowDone: rowDone, progress: progress, measure: measure))
+        .accessibilityLabel(accessibilityLabel(rowDone: rowDone, progress: progress, measure: measure, quota: quota))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(day == today ? "row.\(habit.name)" : "row.\(habit.name).\(day)")
         // Swipes are hard to discover with VoiceOver, so rows offer the same actions (spec 4.4).
@@ -101,7 +118,15 @@ struct HabitRow: View {
 
     /// The amount for measured habits ("12 of 20 pages"), otherwise the perfect streak when it is
     /// 2 or more ("12 days") (DV-04).
-    private func trailingText(progress: OccurrenceProgress, measure: Measure?) -> String? {
+    private func trailingText(progress: OccurrenceProgress, measure: Measure?, quota: QuotaProgress?) -> String? {
+        // PAU-02: paused habits in "Not due today" read "Paused until 3 Jan".
+        if let pause = habit.pause(on: day) {
+            return Wording.paused(until: pause.endDay.map { LocalDay(number: $0) })
+        }
+        // DV-02: quota habits show their period's progress, "1 of 3 this week".
+        if let quota {
+            return Wording.quota(quota)
+        }
         if let measure {
             return Wording.progress(total: progress.total, measure: measure)
         }
@@ -111,10 +136,13 @@ struct HabitRow: View {
         return Wording.streak(streak, unit: history.streakUnit(today: today))
     }
 
-    private func accessibilityLabel(rowDone: Bool, progress: OccurrenceProgress, measure: Measure?) -> Text {
+    private func accessibilityLabel(rowDone: Bool, progress: OccurrenceProgress, measure: Measure?, quota: QuotaProgress?) -> Text {
         var parts = [habit.name]
         if let slot, let time = slot {
             parts.append(time.formatted)
+        }
+        if let quota {
+            parts.append(Wording.quota(quota))
         }
         if let measure {
             parts.append(Wording.progress(total: progress.total, measure: measure))
@@ -163,13 +191,12 @@ struct HabitRow: View {
             openLog(flatSlot, false)
         } else {
             withAnimation(.snappy) {
-                store.perform(command, on: habit, day: day)
+                store.perform(command, on: habit, day: day, slot: slot)
             }
         }
     }
 
-    /// The long-press menu (spec 4.9). Details arrives with Habit detail in M3, and Pause with
-    /// pausing in M2.
+    /// The long-press menu (spec 4.9). Details arrives with Habit detail in M3.
     @ViewBuilder
     private func menu(measure: Measure?) -> some View {
         Button("Edit habit", systemImage: "pencil") {
@@ -181,6 +208,16 @@ struct HabitRow: View {
         if measure != nil {
             Button("Log amount…", systemImage: "plus.forwardslash.minus") {
                 openLog(flatSlot, false)
+            }
+        }
+        // PAU-01: Pause… opens the pause sheet; it reads Resume while the habit is paused.
+        if habit.currentOrFuturePause(today: today) != nil {
+            Button("Resume", systemImage: "play.circle") {
+                withAnimation { store.resume(habit) }
+            }
+        } else {
+            Button("Pause…", systemImage: "pause.circle") {
+                showPause = true
             }
         }
         Button("Archive", systemImage: "archivebox") {

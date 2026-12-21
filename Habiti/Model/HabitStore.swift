@@ -20,8 +20,36 @@ struct UndoToast: Identifiable, Equatable {
     let action: Action
 }
 
-/// Every change to habits and logs goes through here, so the app, and later widgets,
-/// notifications and Shortcuts, run the same code (WID-02).
+/// A feedback moment that a row plays its animation for (design Figure 3).
+struct FeedbackEvent: Equatable {
+    let id = UUID()
+    let habitID: UUID
+    let day: LocalDay
+    /// The row's slot, so only the row that was tapped animates when a habit appears several
+    /// times. Nil means every row of the habit.
+    let slot: WallClockTime??
+    let moment: FeedbackMoment
+}
+
+/// The full-screen milestone celebration (spec 4.16).
+struct Celebration: Identifiable, Equatable {
+    let id = UUID()
+    let habitName: String
+    let value: Int
+    let unit: StreakUnit
+    /// True when this run is also the habit's best ever.
+    let isBest: Bool
+    /// Reached from a notification while the app was closed (MIL-05).
+    let whileAway: Bool
+}
+
+/// Where a log came from (spec 9.1).
+enum LogSource: String {
+    case app, notification, widget, shortcut
+}
+
+/// Every change to habits and logs goes through here, so the app, notifications, and later
+/// widgets and Shortcuts, run the same code (WID-02).
 @MainActor
 @Observable
 final class HabitStore {
@@ -30,10 +58,17 @@ final class HabitStore {
 
     /// The toast currently shown, if any.
     var toast: UndoToast?
-    /// Goes up by one after each completion, to play the completion haptic.
+    /// The last feedback moment, for the row animations.
+    private(set) var lastFeedback: FeedbackEvent?
+    /// Milestone celebrations waiting to be shown, oldest first (spec 4.16).
+    var celebrations: [Celebration] = []
+    /// Goes up by one after each completion. Kept for UI tests and simple observers.
     private(set) var completionCount = 0
-    /// Goes up by one after each undo, to play a lighter haptic.
-    private(set) var undoCount = 0
+
+    /// Called after any change to habits or logs, so reminders are rescheduled (NTF-02, EVE-02).
+    @ObservationIgnored var onChange: () -> Void = {}
+    /// Plays haptics and sounds. Replaced in tests.
+    @ObservationIgnored var feedback: any FeedbackPlaying = FeedbackPlayer.shared
 
     init(context: ModelContext, settings: AppSettings) {
         self.context = context
@@ -47,6 +82,10 @@ final class HabitStore {
     func allHabits() -> [Habit] {
         let descriptor = FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.sortOrder)])
         return (try? context.fetch(descriptor)) ?? []
+    }
+
+    func habit(id: UUID) -> Habit? {
+        allHabits().first { $0.id == id }
     }
 
     /// Creates a habit from the add sheet. New habits go to the end of the sort order (ADD-03).
@@ -79,7 +118,7 @@ final class HabitStore {
         habit.icon = draft.icon
         habit.startDay = draft.start.number
         habit.setEnd(draft.end)
-        habit.reminderOn = draft.anyTime ? false : draft.reminderOn
+        habit.reminderOn = draft.hasTimes ? draft.reminderOn : false
         habit.tapOverride = draft.tapOverride?.rawValue
         habit.swipeOverride = draft.swipeOverride?.rawValue
     }
@@ -107,7 +146,8 @@ final class HabitStore {
         }
     }
 
-    /// Hides the habit everywhere except Settings › Habits and Statistics history (spec 4.9).
+    /// Hides the habit everywhere except Settings › Habits and Statistics history. Reminders stop
+    /// (spec 4.9).
     func archive(_ habit: Habit) {
         habit.archivedAt = .now
         habit.archivedReason = "archived"
@@ -125,35 +165,89 @@ final class HabitStore {
     func delete(_ habit: Habit) {
         context.delete(habit)
         save()
+        feedback.play(.warning, settings: settings)
+    }
+
+    /// On the day after its last occurrence, a habit moves to Archived with the label "Ended". Its
+    /// history and best streaks stay (FP3).
+    func archiveEndedHabits() {
+        var changed = false
+        for habit in allHabits() where habit.isActive {
+            if let last = habit.rules.lastDay, last < today {
+                habit.archivedAt = .now
+                habit.archivedReason = "ended"
+                changed = true
+            }
+        }
+        if changed { save() }
+    }
+
+    // MARK: Pausing (spec 4.12)
+
+    /// Pauses a habit from `start` until `end` (inclusive), or until the user resumes it when
+    /// `end` is nil (PAU-01). While paused it isn't due, has no reminders and its streaks neither
+    /// grow nor break (PAU-02, OCC-01).
+    func pause(_ habit: Habit, from start: LocalDay, until end: LocalDay?) {
+        // A new pause replaces any pause that hasn't finished yet.
+        for pause in habit.pauses ?? [] where (pause.endDay ?? Int.max) >= today.number {
+            if pause.startDay >= today.number {
+                context.delete(pause)
+            } else {
+                pause.endDay = today.adding(days: -1).number
+            }
+        }
+        let pause = Pause()
+        pause.startDay = start.number
+        pause.endDay = end?.number
+        pause.kind = "habit"
+        context.insert(pause)
+        pause.habit = habit
+        save()
+    }
+
+    /// Ends a pause now (PAU-03): the habit is due again from today.
+    func resume(_ habit: Habit) {
+        for pause in habit.pauses ?? [] where (pause.endDay ?? Int.max) >= today.number {
+            if pause.startDay >= today.number {
+                context.delete(pause)
+            } else {
+                pause.endDay = today.adding(days: -1).number
+            }
+        }
+        save()
     }
 
     // MARK: Logging
 
-    /// Runs what a tap or swipe on a row decided (spec 4.4).
-    func perform(_ command: RowCommand, on habit: Habit, day: LocalDay) {
+    /// Runs what a tap or swipe on a row decided (spec 4.4), then plays the feedback for it (3.6).
+    func perform(_ command: RowCommand, on habit: Habit, day: LocalDay, slot: WallClockTime?? = nil, source: LogSource = .app) {
         guard LoggingWindow.canLog(day, today: today) else {
             showOldDayMessage()
             return
         }
+        let before = snapshot(habit, day: day)
         let action = UUID()
         switch command {
         case .markSlot(let slot):
-            addLog(to: habit, day: day, kind: .slotDone, slot: slot, action: action)
-            completed(habit, action: action)
+            addLog(to: habit, day: day, kind: .slotDone, slot: slot, source: source, action: action)
         case .unmarkSlot(let slot):
             removeDone(slot: slot, of: habit, day: day)
         case .logRemaining(let amount):
-            addLog(to: habit, day: day, kind: .markComplete, amount: amount, action: action)
-            completed(habit, action: action)
+            addLog(to: habit, day: day, kind: .markComplete, amount: amount, source: source, action: action)
         case .undoCompletion:
             for log in habit.logs(on: day) where log.kind == LogKind.markComplete.rawValue {
                 context.delete(log)
             }
-            undone()
         case .openLog, .none:
             return
         }
         save()
+        switch command {
+        case .unmarkSlot, .undoCompletion:
+            undone()
+        default:
+            completed(habit, day: day, slot: slot, before: before, action: action, source: source)
+        }
     }
 
     /// Saves the log screen (LOG-04, LOG-06). The difference between the new and old total is
@@ -164,28 +258,33 @@ final class HabitStore {
             return
         }
         let action = UUID()
-        let history = habit.history
-        let before = history.progress(on: day)
+        let before = snapshot(habit, day: day)
+        let progressBefore = before.history.progress(on: day)
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         var noteSaved = trimmedNote.isEmpty || trimmedNote == latestNote(of: habit, day: day)
+        var changedProgress = false
 
         if let newTotal {
-            let delta = Amount.rounded(newTotal - before.total)
+            let delta = Amount.rounded(newTotal - progressBefore.total)
             if delta != 0 {
                 addLog(to: habit, day: day, kind: .amount, amount: delta, note: noteSaved ? "" : trimmedNote, action: action)
                 noteSaved = true
+                changedProgress = true
             }
         }
+        var undid = false
         if let done {
-            let wasDone = before.isDone(slot: slot) || before.isComplete
+            let wasDone = progressBefore.isDone(slot: slot) || progressBefore.isComplete
             if done && !wasDone {
                 addLog(to: habit, day: day, kind: .slotDone, slot: slot, note: noteSaved ? "" : trimmedNote, action: action)
                 noteSaved = true
+                changedProgress = true
             } else if !done && wasDone {
                 removeDone(slot: slot, of: habit, day: day)
                 for log in habit.logs(on: day) where log.kind == LogKind.markComplete.rawValue {
                     context.delete(log)
                 }
+                undid = true
             }
         }
         if !noteSaved {
@@ -193,9 +292,13 @@ final class HabitStore {
         }
         save()
 
-        let after = habit.history.progress(on: day)
-        if after.isComplete && !before.isComplete {
-            completed(habit, action: action)
+        if undid {
+            undone()
+        } else if changedProgress {
+            // LOG-05: saving plays the feedback for the new outcome.
+            completed(habit, day: day, slot: .some(slot), before: before, action: action, source: .app)
+        } else {
+            onChange()
         }
     }
 
@@ -219,9 +322,10 @@ final class HabitStore {
             for log in (try? context.fetch(descriptor)) ?? [] {
                 context.delete(log)
             }
+            save()
             undone()
         case .unarchive(let id):
-            if let habit = allHabits().first(where: { $0.id == id }) {
+            if let habit = habit(id: id) {
                 unarchive(habit)
             }
         case .none:
@@ -230,7 +334,6 @@ final class HabitStore {
         if self.toast == toast {
             self.toast = nil
         }
-        save()
     }
 
     func showOldDayMessage() {
@@ -244,6 +347,7 @@ final class HabitStore {
         slot: WallClockTime? = nil,
         amount: Double = 0,
         note: String = "",
+        source: LogSource = .app,
         action: UUID
     ) {
         let log = CompletionLog()
@@ -253,7 +357,7 @@ final class HabitStore {
         log.amount = Amount.rounded(amount)
         log.note = note
         log.loggedAt = .now
-        log.source = "app"
+        log.source = source.rawValue
         log.deviceID = settings.deviceID
         log.actionID = action
         context.insert(log)
@@ -279,28 +383,175 @@ final class HabitStore {
                 break
             }
         }
-        undone()
     }
 
-    private func completed(_ habit: Habit, action: UUID) {
+    // MARK: Feedback (spec 3.6)
+
+    /// What feedback needs to know before a log.
+    private struct Snapshot {
+        let history: HabitHistory
+        let state: ProgressState
+        let streaks: StreakSummary
+        let perfectDay: Bool
+    }
+
+    private func snapshot(_ habit: Habit, day: LocalDay) -> Snapshot {
+        let history = habit.history
+        return Snapshot(
+            history: history,
+            state: history.displayState(on: day),
+            streaks: history.streaks(today: today),
+            perfectDay: day == today && isPerfectDay(today)
+        )
+    }
+
+    /// Whether every habit due today is complete (PRF-02). Quota habits don't count (PRF-05).
+    func isPerfectDay(_ day: LocalDay) -> Bool {
+        let habits = allHabits()
+        let histories = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.history) })
+        let plan = DayPlanner.plan(day: day, today: today, habits: habits.map { $0.planned(from: histories[$0.id]!) }, dayStart: settings.dayBoundary)
+        return DayScore.isPerfect(plan.due.map { histories[$0]?.progress(on: day).openOutcome })
+    }
+
+    /// After a log: decides and plays the feedback, shows the toast, and records a milestone.
+    private func completed(_ habit: Habit, day: LocalDay, slot: WallClockTime??, before: Snapshot, action: UUID, source: LogSource) {
+        let after = habit.history
+        let afterState = after.displayState(on: day)
+        let afterStreaks = after.streaks(today: today)
         completionCount += 1
-        toast = UndoToast(message: String(localized: "\(habit.name) done"), action: .removeLogs(action))
+        defer { onChange() }
+
+        var milestone = Milestones.reached(before: before.streaks.currentPerfect, after: afterStreaks.currentPerfect)
+        if let value = milestone, let start = afterStreaks.currentPerfectStart, wasShown(habit, value: value, start: start) {
+            milestone = nil
+        }
+
+        // FBK-02: completions from a notification, widget or Shortcut play no sound or animation.
+        // Their milestones are celebrated the next time the app opens (MIL-05).
+        guard source == .app else { return }
+
+        if afterState == .complete || afterState == .partial {
+            toast = UndoToast(message: String(localized: "\(habit.name) done"), action: .removeLogs(action))
+            if afterState == .partial && before.state != .partial {
+                toast = UndoToast(message: String(localized: "\(habit.name) logged"), action: .removeLogs(action))
+            }
+        }
+
+        let version = after.rules.version(on: day)
+        let now = settings.clock.wallClock(at: .now).time
+        let early = day == today && !version.isAnyTime && afterState == .complete
+            && FeedbackRules.isEarly(slots: version.slots, doneBefore: before.history.progress(on: day).doneSlots, now: now, dayStart: settings.dayBoundary)
+        let decision = FeedbackRules.decide(
+            isPastDay: day < today,
+            before: before.state,
+            after: afterState,
+            milestone: milestone,
+            perfectDayBefore: before.perfectDay,
+            perfectDayAfter: day == today && isPerfectDay(today),
+            early: early
+        )
+        switch decision {
+        case .tick:
+            feedback.play(.selection, settings: settings)
+        case .moment(let moment):
+            feedback.play(.moment(moment), settings: settings)
+            lastFeedback = FeedbackEvent(habitID: habit.id, day: day, slot: slot, moment: moment == .milestone ? .normal : moment)
+            if moment == .milestone, let value = milestone, let start = afterStreaks.currentPerfectStart {
+                recordShown(habit, upTo: value, start: start)
+                celebrations.append(Celebration(
+                    habitName: habit.name,
+                    value: value,
+                    unit: after.streakUnit(today: today),
+                    isBest: afterStreaks.currentPerfect >= afterStreaks.bestPerfect && afterStreaks.bestPerfect > before.streaks.bestPerfect,
+                    whileAway: false
+                ))
+            }
+        }
     }
 
     private func undone() {
-        undoCount += 1
+        feedback.play(.undo, settings: settings)
+        onChange()
     }
 
+    // MARK: Milestones (spec 4.16)
+
+    private func wasShown(_ habit: Habit, value: Int, start: LocalDay) -> Bool {
+        (habit.milestonesShown ?? []).contains { $0.value == value && $0.streakStartDay == start.number }
+    }
+
+    /// Records a milestone, and every lower one of the same run, as shown (MIL-04).
+    private func recordShown(_ habit: Habit, upTo value: Int, start: LocalDay) {
+        for milestone in Milestones.values where milestone <= value && !wasShown(habit, value: milestone, start: start) {
+            let record = MilestoneShown()
+            record.value = milestone
+            record.streakStartDay = start.number
+            record.shownAt = .now
+            context.insert(record)
+            record.habit = habit
+        }
+        save()
+    }
+
+    /// Finds milestones reached outside the app, such as from a notification's Done button, and
+    /// queues them to be celebrated once: "While you were away: 30 days of Meditate." (MIL-05).
+    ///
+    /// - Parameter silently: Records them without celebrating, for history that existed before
+    ///   milestones were tracked (the first M2 launch) and for test data.
+    func checkMilestones(silently: Bool = false) {
+        for habit in allHabits() where habit.isActive {
+            let history = habit.history
+            let streaks = history.streaks(today: today)
+            guard let value = Milestones.highest(atMost: streaks.currentPerfect),
+                  let start = streaks.currentPerfectStart,
+                  !wasShown(habit, value: value, start: start) else { continue }
+            recordShown(habit, upTo: value, start: start)
+            if !silently {
+                celebrations.append(Celebration(
+                    habitName: habit.name,
+                    value: value,
+                    unit: history.streakUnit(today: today),
+                    isBest: streaks.currentPerfect >= streaks.bestPerfect,
+                    whileAway: true
+                ))
+            }
+        }
+    }
+
+    /// Saves, then lets reminders reschedule (NTF-02, EVE-02). Calls close together are merged.
     func save() {
         do {
             try context.save()
         } catch {
             assertionFailure("Save failed: \(error)")
         }
+        onChange()
     }
 
-    // MARK: Test data
+    // MARK: Notifications (spec 5.2)
 
+    /// The Done button on a reminder: logs the slot without opening the app (source:
+    /// notification). Measured habits whose tap always completes log the amount still needed.
+    func completeFromNotification(habitID: UUID, day: LocalDay, slot: WallClockTime?) {
+        guard let habit = habit(id: habitID), LoggingWindow.canLog(day, today: today) else { return }
+        let history = habit.history
+        let version = history.rules.version(on: day)
+        let progress = history.progress(on: day)
+        switch version.tracking {
+        case .simple:
+            guard !progress.isDone(slot: slot), !progress.isComplete else { return }
+            perform(.markSlot(version.slots.contains(slot) ? slot : progress.nextUndoneSlot(in: version.slots) ?? nil), on: habit, day: day, source: .notification)
+        case .measured(let measure):
+            let needed = ProgressCalculator.amountStillNeeded(measure: measure, progress: progress)
+            guard needed > 0 else { return }
+            perform(.logRemaining(needed), on: habit, day: day, source: .notification)
+        }
+    }
+}
+
+// MARK: - Test data
+
+extension HabitStore {
     /// A few habits with a week of history, for the UI tests' screenshots.
     func loadDemoData() {
         let today = self.today
@@ -320,20 +571,138 @@ final class HabitStore {
         let walk = make(.walk)
         let stretch = make(.stretch, times: [WallClockTime(hour: 7, minute: 0)!])
         _ = make(.sleepBy11)
+        var gym = HabitDraft(today: today)
+        gym.name = String(localized: "Gym")
+        gym.icon = "sf:dumbbell.fill"
+        gym.iconChosen = true
+        gym.preset = .timesPerWeek
+        gym.quotaTimes = 3
+        gym.start = start
+        let gymHabit = create(from: gym)
         for offset in 1...6 {
             let day = today.adding(days: -offset)
-            addLog(to: meditate, day: day, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0), action: UUID())
-            addLog(to: water, day: day, kind: .amount, amount: Double(4 + offset % 5), action: UUID())
-            addLog(to: read, day: day, kind: .amount, amount: 20, action: UUID())
+            demoLog(meditate, day: day, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0))
+            demoLog(water, day: day, kind: .amount, amount: Double(4 + offset % 5))
+            demoLog(read, day: day, kind: .amount, amount: 20)
             if offset % 2 == 0 {
-                addLog(to: walk, day: day, kind: .slotDone, slot: WallClockTime(hour: 12, minute: 30), action: UUID())
+                demoLog(walk, day: day, kind: .slotDone, slot: WallClockTime(hour: 12, minute: 30))
             }
         }
-        addLog(to: meditate, day: today, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0), action: UUID())
-        addLog(to: stretch, day: today, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0), action: UUID())
-        addLog(to: water, day: today, kind: .amount, amount: 3, action: UUID())
+        demoLog(gymHabit, day: today.adding(days: -1), kind: .slotDone)
+        demoLog(meditate, day: today, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0))
+        demoLog(stretch, day: today, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0))
+        demoLog(water, day: today, kind: .amount, amount: 3)
         settings.userName = "Alex"
         settings.onboardingDone = true
         save()
+        checkMilestones(silently: true)
+    }
+
+    private func demoLog(_ habit: Habit, day: LocalDay, kind: LogKind, slot: WallClockTime? = nil, amount: Double = 0) {
+        addLog(to: habit, day: day, kind: kind, slot: slot, amount: amount, action: UUID())
+    }
+
+    /// A habit one day short of a 7-day perfect streak, for checking the milestone celebration
+    /// (M2-10). Completing it today reaches 7 days.
+    func loadMilestoneTestHabit() {
+        var draft = HabitDraft(today: today)
+        draft.name = String(localized: "Milestone test")
+        draft.icon = "sf:flag.checkered"
+        draft.iconChosen = true
+        draft.start = today.adding(days: -6)
+        let habit = create(from: draft)
+        for offset in 1...6 {
+            demoLog(habit, day: today.adding(days: -offset), kind: .slotDone)
+        }
+        save()
+        onChange()
+    }
+
+    /// Creates 50 habits with 5 years of history, for the manual speed and scrolling checks
+    /// (spec 12.5, M4-11). Runs on a background context and saves once.
+    static func loadTestData(container: ModelContainer, today: LocalDay, deviceID: String) async -> Int {
+        let task = Task.detached(priority: .userInitiated) { () -> Int in
+            let context = ModelContext(container)
+            context.autosaveEnabled = false
+            let start = today.adding(days: -(5 * 365))
+            let existing = (try? context.fetchCount(FetchDescriptor<Habit>())) ?? 0
+            var generator = SeededGenerator(seed: 2026)
+            let icons = ["sf:drop.fill", "sf:book.fill", "sf:figure.walk", "sf:figure.mind.and.body", "sf:dumbbell.fill",
+                         "sf:leaf.fill", "sf:bed.double.fill", "sf:pills.fill", "sf:music.note", "sf:pencil"]
+            var logCount = 0
+            for index in 0..<50 {
+                let habit = Habit(name: "Test habit \(index + 1)", icon: icons[index % icons.count], sortOrder: existing + index, startDay: start.number)
+                context.insert(habit)
+                let version = ScheduleVersion()
+                let frequency: Frequency
+                switch index % 5 {
+                case 0: frequency = .everyDay
+                case 1: frequency = .weekdays
+                case 2: frequency = .quota(times: 3, per: .week)
+                case 3: frequency = .everyNDays(2)
+                default: frequency = .weekly(on: [.monday, .wednesday, .friday])
+                }
+                let times = index % 3 == 0 ? [] : [WallClockTime(hour: 6 + index % 16, minute: (index * 7) % 4 * 15)!]
+                let tracking: Tracking = index % 4 == 1
+                    ? .measured(Measure(unitSingular: "page", unitPlural: "pages", target: 20))
+                    : .simple
+                version.update(from: HabitVersion(effectiveFrom: start, frequency: frequency, times: times, tracking: tracking), dayBoundary: .midnight)
+                context.insert(version)
+                version.habit = habit
+                let rules = HabitRules(start: start, versions: [version.value], weekStart: HabitCalendar.weekStart)
+                let rate = 0.55 + Double(index % 9) * 0.05
+                var day = start
+                while day < today {
+                    if (rules.isDue(on: day) || frequency.isQuota) && Double.random(in: 0..<1, using: &generator) < (frequency.isQuota ? 0.45 : rate) {
+                        let log = CompletionLog()
+                        log.day = day.number
+                        if let measure = tracking.measure {
+                            log.kind = LogKind.amount.rawValue
+                            log.amount = Double.random(in: 0..<1, using: &generator) < 0.8 ? measure.target : 12
+                        } else {
+                            log.kind = LogKind.slotDone.rawValue
+                            log.slotMinutes = times.first?.minutesSinceMidnight ?? -1
+                        }
+                        log.loggedAt = day.date
+                        log.source = "app"
+                        log.deviceID = deviceID
+                        context.insert(log)
+                        log.habit = habit
+                        logCount += 1
+                    }
+                    day = day.adding(days: 1)
+                }
+            }
+            try? context.save()
+            return logCount
+        }
+        return await task.value
+    }
+
+    /// Deletes every habit, for the feedback lab.
+    func deleteAllHabits() {
+        for habit in allHabits() {
+            context.delete(habit)
+        }
+        save()
+        onChange()
+    }
+}
+
+/// A small repeatable random number generator, so test data is the same every time.
+struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        // SplitMix64.
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

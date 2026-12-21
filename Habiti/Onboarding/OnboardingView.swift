@@ -1,16 +1,16 @@
 import HabitiCore
 import SwiftUI
 
-/// Onboarding (spec 4.2). M1 has three of the four steps: Welcome, Name and First habit. The
-/// Reminders step arrives with reminders in M2.
+/// Onboarding (spec 4.2): Welcome, Name, Reminders and First habit.
 struct OnboardingView: View {
     let finish: () -> Void
 
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
+    @Environment(ReminderScheduler.self) private var reminders
 
     enum Step: Int, CaseIterable {
-        case welcome, name, firstHabit
+        case welcome, name, reminders, firstHabit
     }
 
     @State private var step = Step.welcome
@@ -26,6 +26,7 @@ struct OnboardingView: View {
                 switch step {
                 case .welcome: welcome
                 case .name: nameStep
+                case .reminders: remindersStep
                 case .firstHabit: firstHabit
                 }
             }
@@ -138,6 +139,65 @@ struct OnboardingView: View {
         return trimmed.isEmpty ? String(localized: "Welcome back.") : String(localized: "Welcome back, \(trimmed).")
     }
 
+    /// ONB-03: explains reminders with an example notification before iOS shows its own prompt.
+    private var remindersStep: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Gentle reminders")
+                .font(.largeTitle.weight(.bold))
+            Text("Habiti reminds you at each habit's time. Mark it done right from the notification, or snooze it.")
+                .foregroundStyle(.secondary)
+            // An example notification.
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.accentColor)
+                        .frame(width: 30, height: 30)
+                        .overlay(Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.white))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Habiti").font(.subheadline.weight(.semibold))
+                        Text("Time to Meditate.").font(.subheadline)
+                    }
+                }
+                HStack(spacing: 8) {
+                    Text("Done").frame(maxWidth: .infinity)
+                    Text("Snooze").frame(maxWidth: .infinity)
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 8)
+                .background(Color(.tertiarySystemFill), in: .capsule)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text("Example notification: Time to Meditate, with Done and Snooze buttons."))
+            Text("Example notification")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+            Spacer()
+            Button {
+                Task {
+                    await reminders.requestPermission()
+                    step = .firstHabit
+                }
+            } label: {
+                Text("Turn on reminders").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .accessibilityIdentifier("onboarding.remindersOn")
+            Button {
+                // The Habits screen then shows the "Reminders are off" banner.
+                step = .firstHabit
+            } label: {
+                Text("Not now").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .accessibilityIdentifier("onboarding.remindersLater")
+        }
+    }
+
     private var firstHabit: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Pick a first habit")
@@ -183,7 +243,7 @@ struct OnboardingView: View {
     private func saveName() {
         settings.userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         nameFocused = false
-        step = .firstHabit
+        step = .reminders
     }
 
     private func complete() {

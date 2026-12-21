@@ -22,7 +22,7 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
@@ -38,7 +38,11 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Habiti
+      # Sounds and haptic patterns (.wav and .ahap in Habiti/Feedback/Sounds) are copied into the
+      # app as resources.
+      - path: Habiti
+        excludes:
+          - Info.plist
     dependencies:
       - package: HabitiCore
     settings:
@@ -46,6 +50,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti
         PRODUCT_NAME: Habiti
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Habiti/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Habiti
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

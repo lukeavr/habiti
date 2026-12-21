@@ -22,6 +22,13 @@ final class AppSettings {
         } else {
             chipsByUnit = [:]
         }
+        hapticsOn = defaults.object(forKey: Keys.haptics) as? Bool ?? true
+        soundsOn = defaults.object(forKey: Keys.sounds) as? Bool ?? true
+        soundStyle = defaults.string(forKey: Keys.soundStyle).flatMap(SoundStyle.init(rawValue:)) ?? .marimba
+        eveningSummaryOn = defaults.object(forKey: Keys.eveningSummary) as? Bool ?? true
+        eveningSummaryMinutes = defaults.object(forKey: Keys.eveningSummaryTime) as? Int ?? 20 * 60
+        let snoozes = defaults.stringArray(forKey: Keys.snoozeOptions) ?? ReminderPlanner.Snooze.allCases.map(\.rawValue)
+        snoozeOptions = Set(snoozes.compactMap(ReminderPlanner.Snooze.init(rawValue:)))
         if let id = defaults.string(forKey: Keys.deviceID) {
             deviceID = id
         } else {
@@ -38,6 +45,47 @@ final class AppSettings {
         static let dayBoundary = "calendar.dayBoundaryMinutes"
         static let chips = "logging.chips"
         static let deviceID = "device.id"
+        static let haptics = "feedback.haptics"
+        static let sounds = "feedback.sounds"
+        static let soundStyle = "feedback.soundStyle"
+        static let eveningSummary = "notifications.eveningSummary"
+        static let eveningSummaryTime = "notifications.eveningSummaryMinutes"
+        static let snoozeOptions = "notifications.snooze"
+    }
+
+    // MARK: Haptics and sound (device settings, FP7)
+
+    /// Habiti's own haptics switch. iOS's System Haptics setting also applies (HAP-03).
+    var hapticsOn: Bool {
+        didSet { defaults.set(hapticsOn, forKey: Keys.haptics) }
+    }
+
+    var soundsOn: Bool {
+        didSet { defaults.set(soundsOn, forKey: Keys.sounds) }
+    }
+
+    var soundStyle: SoundStyle {
+        didSet { defaults.set(soundStyle.rawValue, forKey: Keys.soundStyle) }
+    }
+
+    // MARK: Notifications (spec 4.17, 5.2, 5.3)
+
+    var eveningSummaryOn: Bool {
+        didSet { defaults.set(eveningSummaryOn, forKey: Keys.eveningSummary) }
+    }
+
+    /// The evening summary time, in minutes after midnight (default 20:00).
+    var eveningSummaryMinutes: Int {
+        didSet { defaults.set(eveningSummaryMinutes, forKey: Keys.eveningSummaryTime) }
+    }
+
+    var eveningSummaryTime: WallClockTime {
+        WallClockTime(minutes: eveningSummaryMinutes) ?? WallClockTime(hour: 20, minute: 0)!
+    }
+
+    /// Which snooze options reminders offer.
+    var snoozeOptions: Set<ReminderPlanner.Snooze> {
+        didSet { defaults.set(ReminderPlanner.Snooze.allCases.filter(snoozeOptions.contains).map(\.rawValue), forKey: Keys.snoozeOptions) }
     }
 
     /// The name used in the greeting, 0 to 30 characters (ONB-02).
@@ -120,5 +168,37 @@ final class AppSettings {
         swipeDefault = .complete
         dayBoundaryMinutes = 0
         chipsByUnit = [:]
+        hapticsOn = true
+        soundsOn = true
+        soundStyle = .marimba
+        eveningSummaryOn = true
+        eveningSummaryMinutes = 20 * 60
+        snoozeOptions = Set(ReminderPlanner.Snooze.allCases)
+    }
+}
+
+/// The three sound styles (design section 2.3). The raw value is the file name prefix of the
+/// style's sounds in Feedback/Sounds.
+enum SoundStyle: String, CaseIterable, Identifiable {
+    case marimba
+    case synth
+    case natural
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .marimba: return String(localized: "Marimba")
+        case .synth: return String(localized: "Soft synth")
+        case .natural: return String(localized: "Natural")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .marimba: return String(localized: "Warm and wooden")
+        case .synth: return String(localized: "Bright and electronic")
+        case .natural: return String(localized: "Water drops and chimes")
+        }
     }
 }

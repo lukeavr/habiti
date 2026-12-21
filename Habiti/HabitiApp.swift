@@ -1,14 +1,23 @@
+import BackgroundTasks
 import SwiftData
 import SwiftUI
 
-@main
-struct HabitiApp: App {
-    private let container: ModelContainer
-    @State private var settings: AppSettings
-    @State private var store: HabitStore
-    @State private var shell = ShellState()
+/// The objects the whole app shares. Created once, before the first scene, so a reminder's Done
+/// button can log a habit even when iOS starts Habiti in the background for it (spec 5.2).
+@MainActor
+final class AppEnvironment {
+    static let shared = AppEnvironment()
 
-    init() {
+    let container: ModelContainer
+    let settings: AppSettings
+    let store: HabitStore
+    let shell = ShellState()
+    let reminders = ReminderScheduler()
+
+    static let refreshTaskID = "io.github.lukeavr.habiti.refresh"
+    private static let milestoneBaseline = "milestones.baselineDone"
+
+    private init() {
         let arguments = ProcessInfo.processInfo.arguments
         // UI tests start from a clean slate, in memory, so they never touch real data.
         let testing = arguments.contains("-uiTesting")
@@ -19,24 +28,70 @@ struct HabitiApp: App {
         } else {
             defaults = .standard
         }
-        let container = Persistence.makeContainer(inMemory: testing)
-        let settings = AppSettings(defaults: defaults)
-        let store = HabitStore(context: container.mainContext, settings: settings)
+        container = Persistence.makeContainer(inMemory: testing)
+        settings = AppSettings(defaults: defaults)
+        store = HabitStore(context: container.mainContext, settings: settings)
         if arguments.contains("-demoData") {
             store.loadDemoData()
         }
-        self.container = container
-        _settings = State(initialValue: settings)
-        _store = State(initialValue: store)
+        if arguments.contains("-milestoneHabit") {
+            store.loadMilestoneTestHabit()
+        }
+        reminders.attach(store: store, settings: settings, shell: shell)
+        store.onChange = { [reminders] in reminders.refresh() }
+
+        // Streaks from before milestones were tracked (M1 data) are recorded without a
+        // celebration, so the first M2 launch doesn't celebrate old milestones.
+        if !defaults.bool(forKey: Self.milestoneBaseline) {
+            store.checkMilestones(silently: true)
+            defaults.set(true, forKey: Self.milestoneBaseline)
+        }
     }
+
+    /// iOS's background refresh: schedule the next one and top up reminders.
+    static func backgroundRefresh() async {
+        scheduleRefresh()
+        await shared.reminders.reschedule()
+    }
+
+    /// Asks iOS to run the background refresh, which tops up reminders (NTF-02).
+    static func scheduleRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 60 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+@main
+struct HabitiApp: App {
+    private let environment = AppEnvironment.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(settings)
-                .environment(store)
-                .environment(shell)
+                .environment(environment.settings)
+                .environment(environment.store)
+                .environment(environment.shell)
+                .environment(environment.reminders)
         }
-        .modelContainer(container)
+        .modelContainer(environment.container)
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                // Top up reminders whenever the app opens (NTF-02), move ended habits to Archived
+                // (FP3), and celebrate milestones reached outside the app (MIL-05).
+                environment.store.archiveEndedHabits()
+                environment.store.checkMilestones()
+                environment.reminders.refresh()
+            case .background:
+                AppEnvironment.scheduleRefresh()
+            default:
+                break
+            }
+        }
+        .backgroundTask(.appRefresh(AppEnvironment.refreshTaskID)) {
+            await AppEnvironment.backgroundRefresh()
+        }
     }
 }
