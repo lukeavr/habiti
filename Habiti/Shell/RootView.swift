@@ -226,9 +226,9 @@ struct SettingsPlaceholderScreen: View {
             List {
                 Section {
                     ContentUnavailableView(
-                        "Settings arrive in a later build",
+                        "Coming in M3",
                         systemImage: "gearshape",
-                        description: Text("Profile, reminders, appearance and more come in M3.")
+                        description: Text("Profile, reminders, appearance and more.")
                     )
                 }
                 Section("About") {
