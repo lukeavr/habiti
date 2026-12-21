@@ -192,7 +192,8 @@ struct RootView: View {
         }
     }
 
-    /// The native tab bar on its own. Its pages are clear, so the pager shows through the glass.
+    /// The native tab bar on its own. Its pages are empty: the screens
+    /// themselves live in the pager behind it.
     private var tabBar: some View {
         TabView(selection: tabSelection) {
             Tab("Statistics", systemImage: "chart.bar.fill", value: AppTab.statistics) {
@@ -215,7 +216,6 @@ struct RootView: View {
 
     private var clearPage: some View {
         Color.clear
-            .containerBackground(.clear, for: .tabView)
             .accessibilityHidden(true)
     }
 
