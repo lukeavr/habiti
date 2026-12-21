@@ -2,12 +2,12 @@ import XCTest
 
 /// The launch smoke test (spec 12.5), plus a walk through M1 that saves screenshots, so each build
 /// can be checked by eye without a Mac. The screenshots are uploaded with the Test workflow run.
-@MainActor
 final class LaunchTests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
+    @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + arguments
@@ -15,10 +15,12 @@ final class LaunchTests: XCTestCase {
         return app
     }
 
+    @MainActor
     private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
+    @MainActor
     private func screenshot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
