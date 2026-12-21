@@ -152,6 +152,14 @@ final class SwipeArbiter {
 
     var isRowSwipe: Bool { activeRow != nil }
 
+    /// TEMPORARY: what the last swipe saw, for the UI test log.
+    private(set) var lastBegin = ""
+
+    func describeBegin(at point: CGPoint, translation: CGFloat) -> String {
+        let frames = rows.map { "\($0.key.prefix(8)):\(Int($0.value.frame.minX)),\(Int($0.value.frame.minY)),\(Int($0.value.frame.width))x\(Int($0.value.frame.height))" }
+        return "p=\(Int(point.x)),\(Int(point.y)) t=\(Int(translation)) top=\(Int(rowsTop)) rows=\(rows.count) " + frames.joined(separator: " ")
+    }
+
     func changed(_ translation: CGFloat) {
         guard let activeRow else { return }
         rows[activeRow]?.changed(translation)

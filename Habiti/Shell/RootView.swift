@@ -78,6 +78,8 @@ struct RootView: View {
     /// How far the finger has moved the pager, in points.
     @State private var dragOffset: CGFloat = 0
     @State private var logTarget: LogTarget?
+    /// TEMPORARY: what the last swipe saw, read by the UI test.
+    @State private var swipeDebug = ""
 
     /// The height of the tab bar area at the bottom, above the home indicator.
     private static let tabAreaHeight: CGFloat = 96
@@ -119,6 +121,13 @@ struct RootView: View {
         }
         .sheet(item: $logTarget) { target in
             LogSheet(target: target)
+        }
+        .overlay(alignment: .topLeading) {
+            Text(swipeDebug)
+                .font(.system(size: 1))
+                .frame(width: 2, height: 2)
+                .opacity(0.02)
+                .accessibilityIdentifier("debug.swipe")
         }
         .overlay(alignment: .top) {
             if let greeting {
@@ -316,6 +325,7 @@ struct RootView: View {
             leadingEdgeExclusion: screenSwipeEdgeExclusion,
             onBegan: { value in
                 // NAV-04: a swipe to the right that starts on a habit row belongs to the row.
+                swipeDebug = shell.swipeArbiter.describeBegin(at: value.start, translation: value.translation)
                 if swipeEnabled && shell.selection == .habits {
                     _ = shell.swipeArbiter.begin(at: value.start, translation: value.translation)
                 }
