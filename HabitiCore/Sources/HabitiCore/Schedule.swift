@@ -155,7 +155,7 @@ public struct Schedule: Sendable, Hashable, Codable {
         lastDay.map { $0.adding(days: 1) }
     }
 
-    private func isScheduledIgnoringEnd(_ day: LocalDay) -> Bool {
+    func isScheduledIgnoringEnd(_ day: LocalDay) -> Bool {
         guard day >= start else { return false }
         if pauses.contains(where: { $0.contains(day) }) { return false }
         if let cycle, !cycle.isOn(day, start: start) { return false }

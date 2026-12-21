@@ -16,8 +16,9 @@ for runtime, entries in devices.items():
         continue
     for device in entries:
         if device.get("isAvailable") and device["name"].startswith("iPhone"):
-            # Prefer the newest runtime, then the plain (non-Pro, non-Plus) models.
-            plain = not any(word in device["name"] for word in ("Pro", "Plus", "Max", "mini", "Air", "SE"))
+            # Prefer the newest runtime, then a standard model such as "iPhone 18" (not Pro, Plus,
+            # Air, or a foldable, whose screen shape differs from most phones).
+            plain = re.fullmatch(r"iPhone \d+", device["name"]) is not None
             candidates.append((v, plain, device["name"], device["udid"]))
 if not candidates:
     sys.exit("No iPhone simulator found")
