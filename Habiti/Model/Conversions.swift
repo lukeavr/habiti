@@ -71,17 +71,19 @@ extension ScheduleVersion {
         } else {
             tracking = .simple
         }
+        let parsed = RRule.parse(rule)
         return HabitVersion(
             effectiveFrom: LocalDay(number: effectiveFromDay),
-            frequency: RRule.frequency(from: rule) ?? .everyDay,
+            frequency: parsed?.frequency ?? .everyDay,
             times: WallClockTime.parseList(times),
-            tracking: tracking
+            tracking: tracking,
+            cycle: parsed?.cycle
         )
     }
 
     func update(from version: HabitVersion, dayBoundary: WallClockTime) {
         effectiveFromDay = version.effectiveFrom.number
-        rule = RRule.text(for: version.frequency)
+        rule = RRule.text(for: version.frequency, cycle: version.cycle)
         times = WallClockTime.listText(version.times)
         dayBoundaryMinutes = dayBoundary.minutesSinceMidnight
         switch version.tracking {
@@ -145,7 +147,37 @@ extension Habit {
             let start = LocalDay(number: startDay)
             values = [HabitVersion(effectiveFrom: start, frequency: .everyDay)]
         }
-        return HabitRules(start: LocalDay(number: startDay), end: end, versions: values)
+        return HabitRules(
+            start: LocalDay(number: startDay),
+            end: end,
+            versions: values,
+            pauses: pauseRanges,
+            weekStart: HabitCalendar.weekStart
+        )
+    }
+
+    /// The habit's pauses as day ranges. "Until I resume" runs to the distant future (PAU-01).
+    var pauseRanges: [ClosedRange<LocalDay>] {
+        (pauses ?? []).compactMap { pause in
+            let start = LocalDay(number: pause.startDay)
+            let end = pause.endDay.map { LocalDay(number: $0) } ?? .distantFuture
+            return start <= end ? start...end : nil
+        }
+    }
+
+    /// The pause in force on `day`, if any.
+    func pause(on day: LocalDay) -> Pause? {
+        (pauses ?? []).first { pause in
+            let end = pause.endDay ?? LocalDay.distantFuture.number
+            return pause.startDay <= day.number && day.number <= end
+        }
+    }
+
+    /// A pause that hasn't ended yet: in force today, or starting later.
+    func currentOrFuturePause(today: LocalDay) -> Pause? {
+        (pauses ?? [])
+            .filter { ($0.endDay ?? Int.max) >= today.number }
+            .min { $0.startDay < $1.startDay }
     }
 
     var history: HabitHistory {
@@ -154,8 +186,14 @@ extension Habit {
 
     var isActive: Bool { archivedAt == nil }
 
+    /// The planner's view of the habit. Built from the history, so "after last completion"
+    /// habits know their completed days.
     var planned: PlannedHabit {
-        PlannedHabit(id: id, sortOrder: sortOrder, rules: rules, isActive: isActive)
+        PlannedHabit(id: id, sortOrder: sortOrder, rules: history.rules, isActive: isActive)
+    }
+
+    func planned(from history: HabitHistory) -> PlannedHabit {
+        PlannedHabit(id: id, sortOrder: sortOrder, rules: history.rules, isActive: isActive)
     }
 
     var tapBehaviour: TapBehaviour? {
@@ -168,5 +206,13 @@ extension Habit {
 
     func logs(on day: LocalDay) -> [CompletionLog] {
         (logs ?? []).filter { $0.day == day.number }
+    }
+}
+
+/// Calendar settings that the habit rules need. Settings › Calendar arrives in M3; until then the
+/// week starts as the device's region says (DAY-05).
+enum HabitCalendar {
+    static var weekStart: Weekday {
+        WeekStart.region(.current).firstWeekday
     }
 }

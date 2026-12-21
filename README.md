@@ -3,7 +3,7 @@
 Habiti: a simple, elegant habit tracker for iOS and iPadOS 27.
 
 Everything is built on GitHub Actions, so no Mac is needed. The behaviour is defined in the
-Habiti Functional Specification v1.0; requirement IDs such as DAY-01 in the code and tests refer
+Habiti Functional Specification (v1.5 at M2); requirement IDs such as DAY-01 in the code and tests refer
 to it.
 
 ## What's in the repository
@@ -14,7 +14,7 @@ to it.
 | `Habiti/` | The SwiftUI app. |
 | `HabitiCore/` | A Swift package with the schedule and streak rules (spec section 3). Plain Swift, so its tests also run on Linux. |
 | `HabitiUITests/` | The launch smoke test, run on the iOS Simulator. |
-| `scripts/` | Small helper scripts used by the workflows. |
+| `scripts/` | Small helper scripts used by the workflows, and `make_sounds.py`, which makes the feedback sounds and haptic patterns in `Habiti/Feedback/Sounds` (run `python3 scripts/make_sounds.py`; it needs NumPy). |
 | `.github/workflows/` | The three build workflows (below). |
 | `docs/` | Guides, including how to install a build on an iPhone from Windows. |
 

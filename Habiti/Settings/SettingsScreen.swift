@@ -1,0 +1,242 @@
+import HabitiCore
+import UIKit
+import SwiftUI
+
+/// The Settings sub-pages built so far. The rest (Profile, Habits, Holiday mode, Logging, Calendar,
+/// Appearance, iCloud sync and Data) arrive in M3 and M4.
+enum SettingsPage: Hashable {
+    case notifications
+    case haptics
+    case about
+    case feedbackLab
+}
+
+/// Settings (spec 4.17): the grouped list of the iOS Settings app, with a summary value on each
+/// row. Inside a sub-page the standard back swipe goes back, and the screen swipe is off (NAV-03).
+struct SettingsScreen: View {
+    @Environment(ShellState.self) private var shell
+    @Environment(AppSettings.self) private var settings
+    @Environment(ReminderScheduler.self) private var reminders
+
+    var body: some View {
+        @Bindable var shell = shell
+        NavigationStack(path: $shell.settingsPath) {
+            List {
+                Section {
+                    NavigationLink(value: SettingsPage.notifications) {
+                        LabeledContent {
+                            Text(reminders.permission == .allowed ? String(localized: "On") : String(localized: "Off"))
+                        } label: {
+                            Label("Notifications", systemImage: "bell.badge.fill")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.notifications")
+                    NavigationLink(value: SettingsPage.haptics) {
+                        LabeledContent {
+                            Text(settings.soundStyle.title)
+                        } label: {
+                            Label("Haptics and sound", systemImage: "speaker.wave.2.fill")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.haptics")
+                } footer: {
+                    Text("Profile, habits, Holiday mode, logging, calendar and appearance arrive in M3.")
+                }
+                Section {
+                    NavigationLink(value: SettingsPage.about) {
+                        LabeledContent {
+                            Text(BuildInfo.version)
+                        } label: {
+                            Label("About", systemImage: "info.circle.fill")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.about")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationDestination(for: SettingsPage.self) { page in
+                switch page {
+                case .notifications: NotificationSettingsPage()
+                case .haptics: HapticsSettingsPage()
+                case .about: AboutPage()
+                case .feedbackLab: FeedbackLab()
+                }
+            }
+        }
+    }
+}
+
+/// Settings › Notifications (spec 4.17, Figure 7): snooze options and the evening summary. If iOS
+/// notification permission is off, a row explains this and links to iOS Settings.
+struct NotificationSettingsPage: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ReminderScheduler.self) private var reminders
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            if reminders.permission != .allowed {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Reminders are off.")
+                            .font(.headline)
+                        Text(reminders.permission == .notAsked
+                             ? "Habiti needs your permission to send reminders."
+                             : "Turn on notifications for Habiti in iOS Settings.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(reminders.permission == .notAsked ? "Turn on reminders" : "Open iOS Settings") {
+                        if reminders.permission == .notAsked {
+                            Task { await reminders.requestPermission() }
+                        } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                LabeledContent("Remind me on", value: String(localized: "This device"))
+            } footer: {
+                Text("Choosing which of your devices reminds you arrives with iCloud sync in M4.")
+            }
+
+            Section("Snooze") {
+                snoozeToggle(.tenMinutes, "10 minutes")
+                snoozeToggle(.oneHour, "1 hour")
+                snoozeToggle(.thisEvening, "This evening")
+            }
+
+            Section {
+                Toggle("Evening summary", isOn: $settings.eveningSummaryOn)
+                    .accessibilityIdentifier("settings.eveningSummary")
+                if settings.eveningSummaryOn {
+                    DatePicker("Time", selection: Binding(
+                        get: { settings.eveningSummaryTime.date },
+                        set: { settings.eveningSummaryMinutes = WallClockTime(date: $0).minutesSinceMidnight }
+                    ), displayedComponents: .hourAndMinute)
+                }
+            } header: {
+                Text("Evening summary")
+            } footer: {
+                Text("For example \"2 habits left today.\" Not sent when everything is done.")
+            }
+        }
+        .navigationTitle("Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: settings.snoozeOptions) { reminders.registerCategories(); reminders.refresh() }
+        .onChange(of: settings.eveningSummaryOn) { reminders.registerCategories(); reminders.refresh() }
+        .onChange(of: settings.eveningSummaryMinutes) { reminders.refresh() }
+        .task { await reminders.updatePermission() }
+    }
+
+    private func snoozeToggle(_ snooze: ReminderPlanner.Snooze, _ title: LocalizedStringKey) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { settings.snoozeOptions.contains(snooze) },
+            set: { on in
+                if on { settings.snoozeOptions.insert(snooze) } else { settings.snoozeOptions.remove(snooze) }
+            }
+        ))
+    }
+}
+
+/// Settings › Haptics and sound (spec 4.17, M2-11): haptics on or off (hidden on iPad), sounds on or
+/// off, and the sound style with a preview of each, which plays the normal completion with its
+/// haptic.
+struct HapticsSettingsPage: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                if FeedbackPlayer.shared.supportsHaptics {
+                    Toggle("Haptics", isOn: $settings.hapticsOn)
+                }
+                Toggle("Sounds", isOn: $settings.soundsOn)
+            } footer: {
+                Text("Sounds follow the ring/silent switch: when your iPhone is on silent, you feel the haptics only.")
+            }
+
+            Section("Sound style") {
+                ForEach(SoundStyle.allCases) { style in
+                    HStack {
+                        Button {
+                            settings.soundStyle = style
+                            preview(style)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(style.title).foregroundStyle(.primary)
+                                    Text(style.detail).font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if settings.soundStyle == style {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(Color.accentColor)
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(settings.soundStyle == style ? .isSelected : [])
+                        Button {
+                            preview(style)
+                        } label: {
+                            Image(systemName: "play.circle.fill")
+                                .font(.title2)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("Preview \(style.title)"))
+                        .accessibilityIdentifier("preview.\(style.rawValue)")
+                    }
+                }
+            }
+        }
+        .navigationTitle("Haptics and sound")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func preview(_ style: SoundStyle) {
+        // The preview plays even with sounds switched off, so the styles can be compared.
+        FeedbackPlayer.shared.playMoment(.normal, style: style, haptics: settings.hapticsOn, sounds: true)
+    }
+}
+
+/// Settings › About: version and build number (spec 4.17). Tapping the build number seven times
+/// opens the hidden feedback lab (FP6).
+struct AboutPage: View {
+    @Environment(ShellState.self) private var shell
+    @State private var taps = 0
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Version", value: BuildInfo.version)
+                LabeledContent("Build", value: BuildInfo.flavour)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        taps += 1
+                        if taps >= 7 {
+                            taps = 0
+                            shell.settingsPath.append(SettingsPage.feedbackLab)
+                        }
+                    }
+                    .accessibilityIdentifier("about.build")
+                    .accessibilityAction(named: Text("Open the feedback lab")) {
+                        shell.settingsPath.append(SettingsPage.feedbackLab)
+                    }
+            }
+            Section("Acknowledgements") {
+                Text("Habiti uses no third-party code. Its sounds are made by a script in its repository.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

@@ -31,7 +31,8 @@ public struct DayPlan: Sendable, Hashable {
     public var timed: [TimedGroup]
     /// Today only: the other active habits, which can still be logged (DV-12). Empty for other days.
     public var notDue: [UUID]
-    /// Every habit due on the day, in sort order. Counts for the header progress (DV-01, PRF-01).
+    /// Every habit due on the day, in sort order, except quota habits. Counts for the header
+    /// progress and perfect days (DV-01, PRF-01, PRF-05).
     public var due: [UUID]
 
     public var isEmpty: Bool { due.isEmpty }
@@ -54,8 +55,12 @@ public enum DayPlanner {
             // An archived habit keeps its history: on past days it still shows if it was due.
             let wasDue = habit.rules.isDue(on: day)
             if wasDue && (habit.isActive || day < today) {
-                due.append(habit.id)
                 let version = habit.rules.version(on: day)
+                // Quota habits sit in Any time with their period's progress, but are left out of
+                // the day's due habits and perfect days (DV-02, PRF-05).
+                if !version.frequency.isQuota {
+                    due.append(habit.id)
+                }
                 if version.isAnyTime {
                     anyTime.append(habit.id)
                 } else {

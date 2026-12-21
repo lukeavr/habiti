@@ -14,6 +14,7 @@ struct HabitEditorSheet: View {
     private let original: HabitDraft
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
+    @State private var showPause = false
 
     init(target: EditorTarget, today: LocalDay? = nil, onSaved: @escaping () -> Void = {}) {
         self.target = target
@@ -45,7 +46,7 @@ struct HabitEditorSheet: View {
                 trackingSection
                 gestureSection
                 datesSection
-                if !draft.anyTime {
+                if draft.hasTimes {
                     reminderSection
                 }
                 if isEditing {
@@ -122,13 +123,26 @@ struct HabitEditorSheet: View {
             NavigationLink {
                 ScheduleEditor(draft: $draft)
             } label: {
-                LabeledContent("Repeats", value: Wording.schedule(draft.frequency))
+                LabeledContent("Repeats", value: Wording.schedule(draft.frequency, cycle: draft.cycle))
             }
             .accessibilityIdentifier("editor.repeats")
         }
     }
 
+    @ViewBuilder
     private var timesSection: some View {
+        if draft.frequency.isQuota {
+            Section("Times") {
+                Text("Times per week and per month habits are any time, and the evening summary reminds you.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            timesEditor
+        }
+    }
+
+    private var timesEditor: some View {
         Section {
             Toggle("Any time", isOn: Binding(
                 get: { draft.anyTime },
@@ -242,7 +256,9 @@ struct HabitEditorSheet: View {
             Picker("Ends", selection: $draft.endKind) {
                 Text("Never").tag(HabitDraft.EndKind.never)
                 Text("On a date").tag(HabitDraft.EndKind.onDate)
-                Text("After a number of times").tag(HabitDraft.EndKind.afterCount)
+                if draft.allowsEndCount {
+                    Text("After a number of times").tag(HabitDraft.EndKind.afterCount)
+                }
             }
             switch draft.endKind {
             case .never:
@@ -252,7 +268,7 @@ struct HabitEditorSheet: View {
                     get: { draft.endDate.date },
                     set: { draft.endDate = LocalDay(date: $0) }
                 ), in: draft.start.date..., displayedComponents: .date)
-            case .afterCount:
+            case .afterCount where draft.allowsEndCount:
                 Stepper(value: $draft.endCount, in: 1...999) {
                     Text("After \(draft.endCount) times")
                 }
@@ -260,6 +276,8 @@ struct HabitEditorSheet: View {
                 if let last = draft.rules.lastDay {
                     LabeledContent("Ends on", value: Wording.shortDate(last))
                 }
+            case .afterCount:
+                EmptyView()
             }
         }
     }
@@ -268,12 +286,27 @@ struct HabitEditorSheet: View {
         Section {
             Toggle("Reminder", isOn: $draft.reminderOn)
         } footer: {
-            Text("Reminders start working in a later build.")
+            Text("A notification at each time, with Done and Snooze buttons.")
         }
     }
 
     private var editOnlySection: some View {
         Section {
+            if case .edit(let habit) = target {
+                if habit.currentOrFuturePause(today: store.today) != nil {
+                    Button("Resume", systemImage: "play.circle") {
+                        store.resume(habit)
+                        dismiss()
+                    }
+                } else {
+                    Button("Pause…", systemImage: "pause.circle") {
+                        showPause = true
+                    }
+                    .sheet(isPresented: $showPause) {
+                        PauseSheet(habit: habit)
+                    }
+                }
+            }
             Button("Archive", systemImage: "archivebox") {
                 if case .edit(let habit) = target {
                     store.archive(habit)

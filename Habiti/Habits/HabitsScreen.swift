@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 
 /// The Day, Week, Month and Year views of the Habits screen (G5).
@@ -18,8 +19,12 @@ enum HabitsPeriod: String, CaseIterable, Identifiable {
 /// The Habits screen: the top bar, the selected view, and the undo toast.
 struct HabitsScreen: View {
     @Environment(HabitStore.self) private var store
+    @Environment(ReminderScheduler.self) private var reminders
     // Remembered while the app runs, but the app always starts on Day (NAV-05, LCH-03).
     @State private var period: HabitsPeriod = .day
+    /// Banners can be dismissed, and come back on the next launch if the problem is still there
+    /// (design section 11.3).
+    @State private var remindersBannerDismissed = false
 
     var body: some View {
         NavigationStack {
@@ -38,15 +43,25 @@ struct HabitsScreen: View {
             // The top bar: a segmented picker, which iOS draws as a glass capsule with a sliding
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
             .safeAreaBar(edge: .top) {
-                Picker("View", selection: $period) {
-                    ForEach(HabitsPeriod.allCases) { period in
-                        Text(period.title).tag(period)
+                VStack(spacing: 0) {
+                    Picker("View", selection: $period) {
+                        ForEach(HabitsPeriod.allCases) { period in
+                            Text(period.title).tag(period)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .accessibilityIdentifier("habits.period")
+                    if showRemindersBanner {
+                        RemindersOffBanner(permission: reminders.permission) {
+                            withAnimation(.snappy) { remindersBannerDismissed = true }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-                .accessibilityIdentifier("habits.period")
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
         }
@@ -59,9 +74,56 @@ struct HabitsScreen: View {
             }
         }
         .animation(.snappy, value: store.toast)
-        // Plain system haptics in M1. Sounds and the full feedback styles arrive in M2.
-        .sensoryFeedback(.success, trigger: store.completionCount)
-        .sensoryFeedback(.impact(weight: .light), trigger: store.undoCount)
+        .animation(.snappy, value: showRemindersBanner)
+        .task { await reminders.updatePermission() }
+    }
+
+    /// PRM-01, ONB-03: the "Reminders are off" banner when iOS notifications aren't allowed.
+    private var showRemindersBanner: Bool {
+        !remindersBannerDismissed && (reminders.permission == .denied || reminders.permission == .notAsked)
+    }
+}
+
+/// "Reminders are off. Turn on in iOS Settings." with Open and close buttons (design 11.3).
+struct RemindersOffBanner: View {
+    let permission: ReminderScheduler.Permission
+    let close: () -> Void
+
+    @Environment(ReminderScheduler.self) private var reminders
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bell.slash.fill")
+                .foregroundStyle(.secondary)
+            Text("Reminders are off. Turn on in iOS Settings.")
+                .font(.footnote.weight(.medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Open") {
+                if permission == .notAsked {
+                    Task { await reminders.requestPermission() }
+                } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    openURL(url)
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .buttonStyle(.glass)
+            Button {
+                close()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(Text("Close"))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("banner.reminders")
     }
 }
 

@@ -14,6 +14,7 @@ on:
       - ".github/workflows/sideload.yml"
       - "project.yml"
       - "scripts/make-ipa.sh"
+      - "Habiti/Feedback/Sounds/**"
 
 permissions:
   contents: read
@@ -52,6 +53,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+      - name: Check the sounds are in the app
+        # M2: each sound style has a .wav and an .ahap haptic pattern for each feedback moment.
+        run: |
+          app=build/Habiti.xcarchive/Products/Applications/Habiti.app
+          wavs=$(find "$app" -name '*.wav' | wc -l | tr -d ' ')
+          ahaps=$(find "$app" -name '*.ahap' | wc -l | tr -d ' ')
+          echo "Found $wavs .wav and $ahaps .ahap files"
+          test "$wavs" -eq 15 && test "$ahaps" -eq 15
 
       - name: Pack Habiti-unsigned.ipa
         run: scripts/make-ipa.sh build/Habiti.xcarchive build/Habiti-unsigned.ipa

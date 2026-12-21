@@ -78,7 +78,7 @@ struct DayView: View {
             ContentUnavailableView(
                 "All your habits are archived",
                 systemImage: "archivebox",
-                description: Text("Archived habits will be listed in Settings › Habits in a later build.")
+                description: Text("Archived and ended habits will be listed in Settings › Habits in M3.")
             )
         } else {
             timeline(today: today, now: now)
@@ -88,7 +88,7 @@ struct DayView: View {
     private func timeline(today: LocalDay, now: WallClockTime) -> some View {
         let histories = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.history) })
         let byID = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0) })
-        let planned = habits.map(\.planned)
+        let planned = habits.map { $0.planned(from: histories[$0.id]!) }
         let earliest = habits.map { LocalDay(number: $0.startDay) }.min() ?? today
         let firstDay = max(today.adding(days: -daysLoaded), min(earliest, today))
         let days = (0...firstDay.days(until: today)).map { firstDay.adding(days: $0) }

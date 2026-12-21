@@ -22,6 +22,15 @@ struct HabitDraft: Equatable {
     var weekdays: Set<Weekday> = [.monday]
     var everyN = 2
     var monthDay = 1
+    /// Times per week (1 to 6).
+    var quotaTimes = 3
+    /// After last completion: due again this many days or weeks after it.
+    var afterCount = 4
+    var afterUnit: CalendarSpan.Unit = .days
+    /// Pattern grid: 2 to 28 days, with the ticked days counted from 1 (SCH-05).
+    var patternLength = 10
+    var patternDays: Set<Int> = [1]
+    var custom = CustomSchedule()
 
     var anyTime = true
     var times: [WallClockTime] = []
@@ -48,6 +57,7 @@ struct HabitDraft: Equatable {
         endDate = today.adding(days: 30)
         monthDay = today.day
         weekdays = [today.weekday]
+        custom = CustomSchedule(today: today)
     }
 
     static let maximumNameLength = 40
@@ -62,9 +72,29 @@ struct HabitDraft: Equatable {
         case .weekdays: return .weekdays
         case .weekends: return .weekends
         case .weeklyOnDays: return .weekly(on: weekdays)
+        case .timesPerWeek: return .quota(times: min(max(quotaTimes, 1), 7), per: .week)
         case .everyNDays: return .everyNDays(max(everyN, 2))
         case .monthly: return .monthly(onDay: monthDay)
+        case .afterCompletion: return .afterCompletion(CalendarSpan(max(afterCount, 1), afterUnit))
+        case .pattern: return .pattern(length: patternLength, days: patternDays.filter { $0 <= patternLength })
+        case .custom: return custom.frequency
         }
+    }
+
+    /// The Custom editor's cycle, if switched on.
+    var cycle: Cycle? {
+        preset == .custom ? custom.cycle : nil
+    }
+
+    /// Quota habits are always any time, so they have no times or reminders (spec 4.10).
+    var hasTimes: Bool {
+        !anyTime && !frequency.isQuota
+    }
+
+    /// "Ends after N times" needs occurrences that are known in advance (OCC-02), so quotas and
+    /// "after last completion" offer only Never and On a date.
+    var allowsEndCount: Bool {
+        !frequency.isQuota && !frequency.isAfterCompletion
     }
 
     var trackingValue: Tracking {
@@ -85,20 +115,20 @@ struct HabitDraft: Equatable {
     }
 
     func version(effectiveFrom day: LocalDay) -> HabitVersion {
-        HabitVersion(effectiveFrom: day, frequency: frequency, times: anyTime ? [] : times, tracking: trackingValue)
+        HabitVersion(effectiveFrom: day, frequency: frequency, times: hasTimes ? times : [], tracking: trackingValue, cycle: cycle)
     }
 
     var end: ScheduleEnd {
         switch endKind {
         case .never: return .never
         case .onDate: return .onDate(endDate)
-        case .afterCount: return .afterOccurrences(max(endCount, 1))
+        case .afterCount: return allowsEndCount ? .afterOccurrences(max(endCount, 1)) : .never
         }
     }
 
     /// The rules this draft would save, for the computed end date (OCC-02).
     var rules: HabitRules {
-        HabitRules(start: start, end: end, versions: [version(effectiveFrom: start)])
+        HabitRules(start: start, end: end, versions: [version(effectiveFrom: start)], weekStart: HabitCalendar.weekStart)
     }
 
     /// Why the ✓ button is disabled, or nil when the draft can be saved (SHT-02).
@@ -112,7 +142,13 @@ struct HabitDraft: Equatable {
         if preset == .weeklyOnDays && weekdays.isEmpty {
             return String(localized: "Choose at least one day.")
         }
-        if !anyTime && times.isEmpty {
+        if preset == .pattern && patternDays.filter({ $0 <= patternLength }).isEmpty {
+            return String(localized: "Tick at least one day.")
+        }
+        if preset == .custom && custom.unit == .weeks && custom.targetMode == .fixedDays && custom.weekdays.isEmpty {
+            return String(localized: "Choose at least one day.")
+        }
+        if hasTimes && times.isEmpty {
             return String(localized: "Add a time, or choose Any time.")
         }
         if tracking == .measured {
@@ -129,7 +165,15 @@ struct HabitDraft: Equatable {
         if endKind == .onDate && endDate < start {
             return String(localized: "The end date is before the start date.")
         }
+        if neverDue {
+            return String(localized: "This schedule is never due.")
+        }
         return nil
+    }
+
+    /// SCH-04: rules that can never be due disable ✓.
+    var neverDue: Bool {
+        rules.firstDueDay(onOrAfter: start) == nil
     }
 
     var isValid: Bool { problem == nil }
@@ -142,12 +186,22 @@ struct HabitDraft: Equatable {
         name = habit.name
         icon = habit.icon
         iconChosen = true
-        preset = SchedulePreset(version.frequency)
+        preset = SchedulePreset(version.frequency, cycle: version.cycle)
         switch version.frequency {
         case .weekly(let days): weekdays = days
         case .everyNDays(let n): everyN = n
         case .monthly(let day): monthDay = day
-        case .everyDay: break
+        case .quota(let times, _): quotaTimes = times
+        case .afterCompletion(let span):
+            afterCount = span.count
+            afterUnit = span.unit
+        case .pattern(let length, let days):
+            patternLength = length
+            patternDays = days
+        case .everyDay, .everyNWeeks, .everyNMonths, .yearly: break
+        }
+        if preset == .custom {
+            custom = CustomSchedule(frequency: version.frequency, cycle: version.cycle, today: today)
         }
         anyTime = version.isAnyTime
         times = version.times
@@ -168,6 +222,97 @@ struct HabitDraft: Equatable {
         case .afterOccurrences(let count): endKind = .afterCount; endCount = count
         }
         reminderOn = habit.reminderOn
+    }
+}
+
+/// The layered Custom editor's fields (SCH-02, design Figure 8): base rule, cycle and target mode.
+/// Times and Start / End stay on the main sheet.
+struct CustomSchedule: Equatable {
+    enum Unit: String, CaseIterable, Identifiable {
+        case days, weeks, months, years
+        var id: String { rawValue }
+    }
+
+    enum TargetMode: String, CaseIterable, Identifiable {
+        case fixedDays, quota
+        var id: String { rawValue }
+    }
+
+    // 1 · Base rule: every N days, weeks, months or years, on chosen weekdays or dates.
+    var interval = 2
+    var unit: Unit = .days
+    var weekdays: Set<Weekday> = [.monday]
+    var monthDay = 1
+    var month = 1
+
+    // 2 · Cycle (off by default): active for X units, then rest for Y units.
+    var cycleOn = false
+    var activeCount = 3
+    var activeUnit: CalendarSpan.Unit = .weeks
+    var restCount = 1
+    var restUnit: CalendarSpan.Unit = .months
+
+    // 3 · Target mode: fixed days, or a quota of any days in each week or month.
+    var targetMode: TargetMode = .fixedDays
+    var quotaTimes = 3
+    var quotaPer: QuotaPeriod = .week
+
+    init() {}
+
+    init(today: LocalDay) {
+        weekdays = [today.weekday]
+        monthDay = today.day
+        month = today.month
+    }
+
+    init(frequency: Frequency, cycle: Cycle?, today: LocalDay) {
+        self.init(today: today)
+        switch frequency {
+        case .everyDay:
+            interval = 1; unit = .days
+        case .everyNDays(let n):
+            interval = n; unit = .days
+        case .weekly(let days):
+            interval = 1; unit = .weeks; weekdays = days
+        case .everyNWeeks(let n, let days):
+            interval = n; unit = .weeks; weekdays = days
+        case .monthly(let day):
+            interval = 1; unit = .months; monthDay = day
+        case .everyNMonths(let n, let day):
+            interval = n; unit = .months; monthDay = day
+        case .yearly(let n, let m, let day):
+            interval = n; unit = .years; month = m; monthDay = day
+        case .quota(let times, let per):
+            targetMode = .quota; quotaTimes = times; quotaPer = per
+        case .afterCompletion, .pattern:
+            break
+        }
+        if let cycle {
+            cycleOn = true
+            activeCount = cycle.on.count
+            activeUnit = cycle.on.unit
+            restCount = cycle.off.count
+            restUnit = cycle.off.unit
+        }
+    }
+
+    var frequency: Frequency {
+        if targetMode == .quota {
+            let limit = quotaPer == .week ? 7 : 31
+            return .quota(times: min(max(quotaTimes, 1), limit), per: quotaPer)
+        }
+        let n = max(interval, 1)
+        switch unit {
+        case .days: return n == 1 ? .everyDay : .everyNDays(n)
+        case .weeks: return n == 1 ? .weekly(on: weekdays) : .everyNWeeks(n, on: weekdays)
+        case .months: return n == 1 ? .monthly(onDay: monthDay) : .everyNMonths(n, onDay: monthDay)
+        case .years: return .yearly(every: n, month: month, day: min(monthDay, LocalDay.daysIn(month: month, year: 2028)))
+        }
+    }
+
+    var cycle: Cycle? {
+        guard cycleOn else { return nil }
+        return Cycle(on: CalendarSpan(max(activeCount, 1), activeUnit), off: CalendarSpan(max(restCount, 1), restUnit))
     }
 }
 

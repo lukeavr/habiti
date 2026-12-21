@@ -56,8 +56,15 @@ enum Wording {
         return (0..<7).map { Weekday(rawValue: (first - 1 + $0) % 7 + 1)! }
     }
 
-    /// A plain-English summary of a schedule, such as "Every 2 days" (spec 4.10, SCH-03).
-    static func schedule(_ frequency: Frequency) -> String {
+    /// A plain-English summary of a schedule, such as "Every 2 days, for 3 weeks, then rest
+    /// 1 month." (spec 4.10, SCH-03).
+    static func schedule(_ frequency: Frequency, cycle: Cycle? = nil) -> String {
+        let base = baseRule(frequency)
+        guard let cycle else { return base }
+        return String(localized: "\(base), for \(span(cycle.on)), then rest \(span(cycle.off))")
+    }
+
+    private static func baseRule(_ frequency: Frequency) -> String {
         switch frequency {
         case .everyDay:
             return String(localized: "Every day")
@@ -65,13 +72,85 @@ enum Wording {
             if days == Weekday.workdays { return String(localized: "Weekdays") }
             if days == Weekday.weekend { return String(localized: "Weekends") }
             if days.count == 7 { return String(localized: "Every day") }
-            let names = orderedWeekdays.filter(days.contains).map(shortWeekdayName)
-            return String(localized: "Every \(names.formatted(.list(type: .and)))")
+            return String(localized: "Every \(dayNames(days))")
         case .everyNDays(let n):
             return n <= 1 ? String(localized: "Every day") : String(localized: "Every \(n) days")
         case .monthly(let day):
-            let ordinal = day.formatted(.number.notation(.automatic))
-            return String(localized: "Monthly on day \(ordinal)")
+            return String(localized: "Monthly on day \(day)")
+        case .everyNWeeks(let n, let days):
+            return String(localized: "Every \(n) weeks on \(dayNames(days))")
+        case .everyNMonths(let n, let day):
+            return String(localized: "Every \(n) months on day \(day)")
+        case .yearly(let n, let month, let day):
+            let date = monthDayName(month: month, day: day)
+            return n <= 1 ? String(localized: "Every year on \(date)") : String(localized: "Every \(n) years on \(date)")
+        case .quota(let times, .week):
+            return String(localized: "\(times) times a week")
+        case .quota(let times, .month):
+            return String(localized: "\(times) times a month")
+        case .afterCompletion(let after):
+            return String(localized: "\(span(after)) after the last completion")
+        case .pattern(let length, let days):
+            let list = days.sorted().map { String($0) }.formatted(.list(type: .and))
+            return String(localized: "Days \(list) of every \(length) days")
+        }
+    }
+
+    /// "3 weeks", "1 month" and so on.
+    static func span(_ span: CalendarSpan) -> String {
+        switch span.unit {
+        case .days: return String(localized: "\(span.count) days")
+        case .weeks: return String(localized: "\(span.count) weeks")
+        case .months: return String(localized: "\(span.count) months")
+        }
+    }
+
+    private static func dayNames(_ days: Set<Weekday>) -> String {
+        orderedWeekdays.filter(days.contains).map(shortWeekdayName).formatted(.list(type: .and))
+    }
+
+    /// "29 February", in the device's format.
+    static func monthDayName(month: Int, day: Int) -> String {
+        let date = LocalDay(year: 2028, month: month, day: min(day, LocalDay.daysIn(month: month, year: 2028)))!.date
+        return date.formatted(.dateTime.day().month(.wide))
+    }
+
+    /// Period progress for a quota habit: "1 of 3 this week" (DV-02, M2-03).
+    static func quota(_ progress: QuotaProgress) -> String {
+        switch progress.per {
+        case .week: return String(localized: "\(progress.doneCount) of \(progress.times) this week")
+        case .month: return String(localized: "\(progress.doneCount) of \(progress.times) this month")
+        }
+    }
+
+    /// "Paused until 3 Jan", or "Paused" for a pause with no end date (PAU-02).
+    static func paused(until end: LocalDay?) -> String {
+        guard let end, end != .distantFuture else { return String(localized: "Paused") }
+        let date = end.date.formatted(.dateTime.day().month(.abbreviated))
+        return String(localized: "Paused until \(date)")
+    }
+
+    /// The milestone message: "30 days of Meditate.", "1 year of Meditate." (design 2.6).
+    static func milestone(_ value: Int, unit: StreakUnit, habit name: String) -> String {
+        switch unit {
+        case .days:
+            if let years = Milestones.years(value) {
+                return String(localized: "\(years) years of \(name).")
+            }
+            return String(localized: "\(value) days of \(name).")
+        case .weeks: return String(localized: "\(value) weeks of \(name).")
+        case .months: return String(localized: "\(value) months of \(name).")
+        case .occurrences: return String(localized: "\(value) in a row of \(name).")
+        }
+    }
+
+    /// The unit word under the big number in the celebration: "days" (spec Figure 6).
+    static func streakUnitWord(_ value: Int, unit: StreakUnit) -> String {
+        switch unit {
+        case .days: return String(localized: "\(value) days").replacingOccurrences(of: "\(value) ", with: "")
+        case .weeks: return String(localized: "\(value) weeks").replacingOccurrences(of: "\(value) ", with: "")
+        case .months: return String(localized: "\(value) months").replacingOccurrences(of: "\(value) ", with: "")
+        case .occurrences: return String(localized: "in a row")
         }
     }
 
@@ -80,6 +159,6 @@ enum Wording {
         let times = version.isAnyTime
             ? String(localized: "Any time")
             : version.times.map(\.formatted).formatted(.list(type: .and))
-        return [schedule(version.frequency), times].joined(separator: " · ")
+        return [schedule(version.frequency, cycle: version.cycle), times].joined(separator: " · ")
     }
 }

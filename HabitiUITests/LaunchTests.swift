@@ -57,6 +57,12 @@ final class LaunchTests: XCTestCase {
         // Return submits the name. (The keyboard's first-use tip can cover the Continue button.)
         name.typeText("\n")
 
+        // M2: the reminders step. "Not now" keeps the test from waiting on the permission prompt.
+        let later = element(app, "onboarding.remindersLater")
+        XCTAssertTrue(later.waitForExistence(timeout: 5))
+        screenshot(app, "02b Onboarding reminders")
+        later.tap()
+
         let read = element(app, "onboarding.suggestion.read")
         let found = read.waitForExistence(timeout: 5)
         screenshot(app, "03 Onboarding first habit")
@@ -109,7 +115,8 @@ final class LaunchTests: XCTestCase {
         sleep(1)
         screenshot(app, "13 Delete confirmation")
         // iOS 27 shows the confirmation as a popover; tapping outside closes it, like Cancel.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        // The popover sits near the top, so the tap goes low on the screen, beside the times.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.7)).tap()
         sleep(1)
 
         app.buttons["Add habit"].firstMatch.tap()
@@ -124,6 +131,95 @@ final class LaunchTests: XCTestCase {
 
         app.buttons["Settings"].firstMatch.tap()
         sleep(1)
-        screenshot(app, "16 Settings placeholder")
+        screenshot(app, "16 Settings")
+    }
+
+    /// M2: the custom schedule editor, the quota row, the settings pages and the feedback lab.
+    @MainActor
+    func testM2Screens() throws {
+        let app = launch(["-demoData"])
+        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+        sleep(1)
+        screenshot(app, "20 Day view with a quota habit")
+
+        app.buttons["Add habit"].firstMatch.tap()
+        XCTAssertTrue(element(app, "editor.name").waitForExistence(timeout: 5))
+        element(app, "editor.repeats").tap()
+        XCTAssertTrue(element(app, "schedule.summary").waitForExistence(timeout: 5))
+        sleep(1)
+        screenshot(app, "21a Schedule editor")
+        // Custom is at the bottom of the list, below the presets.
+        app.swipeUp()
+        let custom = element(app, "schedule.custom")
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        custom.tap()
+        sleep(1)
+        screenshot(app, "21 Custom schedule editor")
+        app.swipeUp()
+        sleep(1)
+        screenshot(app, "22 Custom schedule editor, lower")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        element(app, "editor.cancel").tap()
+        sleep(1)
+
+        app.buttons["Settings"].firstMatch.tap()
+        let notifications = element(app, "settings.notifications")
+        XCTAssertTrue(notifications.waitForExistence(timeout: 5))
+        sleep(1)
+        screenshot(app, "23 Settings")
+        notifications.tap()
+        sleep(1)
+        screenshot(app, "24 Notifications settings")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        element(app, "settings.haptics").tap()
+        sleep(1)
+        screenshot(app, "25 Haptics and sounds settings")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        element(app, "settings.about").tap()
+        let build = element(app, "about.build")
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        for _ in 0..<7 { build.tap() }
+        sleep(1)
+        screenshot(app, "26 Feedback lab")
+    }
+
+    /// M2-13 to M2-15: sliding between Statistics, Habits and Settings (Habits sits in the middle).
+    @MainActor
+    func testSlideOver() throws {
+        let app = launch(["-demoData"])
+        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+        sleep(1)
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+
+        // M2-14: tapping Statistics slides it over.
+        app.buttons["Statistics"].firstMatch.tap()
+        sleep(1)
+        screenshot(app, "30 Statistics from the tab bar")
+        XCTAssertTrue(app.buttons["Statistics"].firstMatch.isSelected)
+
+        // Swiping towards the right-hand screens brings Habits back.
+        right.press(forDuration: 0.05, thenDragTo: left)
+        sleep(1)
+        screenshot(app, "31 Swiped back to Habits")
+        XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
+
+        // M2-13: from Habits towards Settings. The swipe starts above the rows, since a swipe
+        // that starts on a row belongs to the row (NAV-04).
+        let headerRight = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.14))
+        let headerLeft = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.14))
+        headerRight.press(forDuration: 0.05, thenDragTo: headerLeft)
+        sleep(1)
+        screenshot(app, "32 Swiped to Settings")
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.isSelected)
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        sleep(1)
+        XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
     }
 }

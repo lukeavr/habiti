@@ -12,15 +12,24 @@ public struct HabitVersion: Sendable, Hashable, Codable {
     /// Reminder times within the day, in order. Empty means "Any time".
     public var times: [WallClockTime]
     public var tracking: Tracking
+    /// An optional on/off cycle on top of the base rule (Custom editor, layer 3).
+    public var cycle: Cycle?
 
     /// The most times one occurrence can have (spec 4.10).
     public static let maximumTimes = 12
 
-    public init(effectiveFrom: LocalDay, frequency: Frequency, times: [WallClockTime] = [], tracking: Tracking = .simple) {
+    public init(effectiveFrom: LocalDay, frequency: Frequency, times: [WallClockTime] = [], tracking: Tracking = .simple, cycle: Cycle? = nil) {
         self.effectiveFrom = effectiveFrom
         self.frequency = frequency
-        self.times = Array(Set(times)).sorted().prefix(Self.maximumTimes).map { $0 }
+        // Quota habits are always "any time" (spec 4.10).
+        self.times = frequency.isQuota ? [] : Array(Set(times)).sorted().prefix(Self.maximumTimes).map { $0 }
         self.tracking = tracking
+        self.cycle = cycle
+    }
+
+    /// The share of the target (or of a quota) that counts as partial (default 50%).
+    public var partialMinimum: Double {
+        tracking.measure?.partialMinimum ?? 0.5
     }
 
     /// The slots of one occurrence: one per time, or a single untimed slot (nil) for "Any time".
@@ -33,7 +42,7 @@ public struct HabitVersion: Sendable, Hashable, Codable {
     /// Whether `other` changes anything that is judged per day (EDT-01): schedule, times,
     /// tracking, unit, target, step or partial minimum.
     public func hasSameRules(as other: HabitVersion) -> Bool {
-        frequency == other.frequency && times == other.times && tracking == other.tracking
+        frequency == other.frequency && times == other.times && tracking == other.tracking && cycle == other.cycle
     }
 }
 
@@ -43,15 +52,30 @@ public struct HabitRules: Sendable, Hashable {
     public var end: ScheduleEnd
     /// Versions, oldest first. Never empty.
     public private(set) var versions: [HabitVersion]
-    /// Days on which the habit is paused (arrives in M2). Inclusive ranges.
+    /// Days on which the habit is paused (PAU-01). Inclusive ranges; "until I resume" runs to
+    /// `LocalDay.distantFuture`.
     public var pauses: [ClosedRange<LocalDay>]
+    /// The first day of the week (DAY-05), for weekly quotas and every N weeks.
+    public var weekStart: Weekday
+    /// Days on which the habit was completed, for "after last completion" schedules. Filled in by
+    /// `HabitHistory` from the log.
+    public var completedDays: Set<LocalDay>
 
-    public init(start: LocalDay, end: ScheduleEnd = .never, versions: [HabitVersion], pauses: [ClosedRange<LocalDay>] = []) {
+    public init(
+        start: LocalDay,
+        end: ScheduleEnd = .never,
+        versions: [HabitVersion],
+        pauses: [ClosedRange<LocalDay>] = [],
+        weekStart: Weekday = .monday,
+        completedDays: Set<LocalDay> = []
+    ) {
         precondition(!versions.isEmpty, "A habit needs at least one version")
         self.start = start
         self.end = end
         self.versions = versions.sorted { $0.effectiveFrom < $1.effectiveFrom }
         self.pauses = pauses
+        self.weekStart = weekStart
+        self.completedDays = completedDays
     }
 
     /// The version in force on `day`. Days before the first version use the first version.
@@ -84,9 +108,42 @@ public struct HabitRules: Sendable, Hashable {
     /// start and the day the version took effect, so "Every 2 days" chosen today is due today.
     func schedule(for version: HabitVersion) -> Schedule {
         let anchor = version == versions[0] ? start : max(start, version.effectiveFrom)
-        var schedule = Schedule(frequency: version.frequency, start: anchor, pauses: pauses)
+        // The cycle and the after-completion count also start from the anchor; pauses and the
+        // habit's own start apply on top.
+        var schedule = Schedule(
+            frequency: version.frequency,
+            start: anchor,
+            cycle: version.cycle,
+            pauses: pauses,
+            weekStart: weekStart,
+            completedDays: completedDays
+        )
         schedule.end = .never
         return schedule
+    }
+
+    /// Whether the habit is running on `day`: started, not ended, not paused and not resting in a
+    /// cycle. Quota habits can be logged on every active day of a due period.
+    public func isActive(on day: LocalDay) -> Bool {
+        guard day >= start else { return false }
+        if case .never = end {} else if let last = lastDay, day > last { return false }
+        return schedule(for: version(on: day)).isActive(day)
+    }
+
+    /// Whether `day` is paused (PAU-02), as opposed to not due for another reason.
+    public func pause(containing day: LocalDay) -> ClosedRange<LocalDay>? {
+        pauses.first { $0.contains(day) }
+    }
+
+    /// Whether the version in force on `day` is a quota (PRF-05).
+    public func isQuota(on day: LocalDay) -> Bool {
+        version(on: day).frequency.isQuota
+    }
+
+    /// The quota period that contains `day`, for quota habits.
+    public func quotaPeriod(containing day: LocalDay) -> ClosedRange<LocalDay>? {
+        guard let quota = version(on: day).frequency.quota else { return nil }
+        return QuotaPeriods.period(containing: day, per: quota.per, weekStart: weekStart)
     }
 
     private func isScheduledIgnoringEnd(_ day: LocalDay) -> Bool {
@@ -114,6 +171,19 @@ public struct HabitRules: Sendable, Hashable {
         let lower = max(first, start)
         guard lower <= last else { return [] }
         return (0...lower.days(until: last)).map { lower.adding(days: $0) }.filter(isDue(on:))
+    }
+
+    /// The first due day on or after `day`, looking ahead up to `limit` days. Nil means the
+    /// schedule is never due in that time (SCH-04).
+    public func firstDueDay(onOrAfter day: LocalDay, limit: Int = 366 * 8) -> LocalDay? {
+        var current = max(day, start)
+        let last = lastDay
+        for _ in 0..<limit {
+            if let last, current > last { return nil }
+            if isDue(on: current) { return current }
+            current = current.adding(days: 1)
+        }
+        return nil
     }
 
     /// The last day the habit can be due, or nil if it never ends. For "Ends after N times" this
