@@ -33,8 +33,8 @@ An `.ipa` is the file format for an iPhone app. It's a zip file with the app ins
 3. Drag `Habiti-unsigned.ipa` onto Sideloadly.
 4. Enter your **backup** Apple ID in **Apple account**. Never your main one.
 5. Press **Start**. Enter the Apple ID password, and the two-factor code if asked.
-6. When it says **Done**, the Habiti icon is on the Home Screen (it is plain until the icon is
-   made in a later milestone).
+6. When it says **Done**, the Habiti icon (a placeholder teal "H" for now) is on the Home
+   Screen.
 7. The first time only: on the iPhone, open **Settings › General › VPN & Device Management**, tap
    your Apple ID under **Developer App**, and tap **Trust**.
 8. Open Habiti. You should see the Habits screen with today's date and the glass tab bar
