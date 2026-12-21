@@ -253,6 +253,7 @@ final class DayStarts {
 /// and its progress (DV-01). It names today until the user scrolls back into an earlier day.
 struct DayHeader: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
     /// One point larger than the system's Title 2 style, and scaled with Dynamic Type like it.

@@ -7,6 +7,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Run only these tests, separated by spaces, such as HabitiTests HabitiUITests/LaunchTests/testM3Views. Empty runs everything."
+        default: ""
 
 permissions:
   contents: read
@@ -42,14 +46,19 @@ jobs:
           xcrun simctl boot "${{ steps.simulator.outputs.udid }}" || true
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
 
-      - name: Build and run the launch test
+      - name: Build and run the tests
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           set -o pipefail
+          only=()
+          for test in $ONLY; do only+=("-only-testing:$test"); done
           xcodebuild test \
             -project Habiti.xcodeproj \
             -scheme Habiti \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -resultBundlePath build/Test.xcresult \
+            ${only[@]+"${only[@]}"} \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Export the screenshots
