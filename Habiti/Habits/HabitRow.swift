@@ -66,6 +66,11 @@ struct HabitRow: View {
         }
         .opacity(editable ? 1 : 0.45)
         .offset(x: dragOffset)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { frame in
+            shell.swipeArbiter.setFrame(frame, for: swipeID)
+        }
         .background(alignment: .leading) {
             if dragOffset > 0 {
                 Image(systemName: rowDone ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill")
@@ -77,7 +82,12 @@ struct HabitRow: View {
         }
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 16))
         .onTapGesture { handle(.tap, rowDone: rowDone) }
-        .gesture(rowSwipe(rowDone: rowDone))
+        // NAV-04: the screens' swipe hands a swipe that starts on this row to the row. The handlers
+        // are registered again whenever what a swipe would do changes.
+        .onChange(of: "\(rowDone)|\(fraction)|\(progress.total)|\(today)", initial: true) {
+            registerSwipe(rowDone: rowDone)
+        }
+        .onDisappear { shell.swipeArbiter.unregister(swipeID) }
         .contextMenu { menu(measure: measure) }
         .sheet(isPresented: $showPause) {
             PauseSheet(habit: habit)
@@ -151,22 +161,26 @@ struct HabitRow: View {
         return Text(parts.joined(separator: ", "))
     }
 
-    private func rowSwipe(rowDone: Bool) -> HorizontalPan {
-        HorizontalPan(
-            direction: .rightOnly,
-            onBegan: { shell.swipeArbiter.rowSwipeHappened() },
-            onChanged: { value in
-                shell.swipeArbiter.rowSwipeHappened()
-                dragOffset = max(0, min(value.translation, 140))
+    /// Identifies this row to the swipe arbiter: one habit, day and slot.
+    private var swipeID: String {
+        "\(habit.id.uuidString)|\(day)|\(String(describing: slot))"
+    }
+
+    /// The row's swipe to the right: it follows the finger, and past the threshold or with a flick
+    /// it completes, or undoes when complete (spec 4.4, DV-14).
+    private func registerSwipe(rowDone: Bool) {
+        shell.swipeArbiter.register(
+            swipeID,
+            changed: { translation in
+                dragOffset = max(0, min(translation, 140))
             },
-            onEnded: { value in
-                shell.swipeArbiter.rowSwipeHappened()
-                if value.translation > Self.swipeThreshold || value.velocity > 900 {
+            ended: { translation, velocity in
+                if translation > Self.swipeThreshold || velocity > 900 {
                     handle(.swipeRight, rowDone: rowDone)
                 }
                 withAnimation(.spring(duration: 0.35)) { dragOffset = 0 }
             },
-            onCancelled: {
+            cancelled: {
                 withAnimation(.spring(duration: 0.35)) { dragOffset = 0 }
             }
         )

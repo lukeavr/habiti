@@ -141,6 +141,12 @@ struct DayView: View {
                 .coordinateSpace(.named(DayView.daysSpace))
                 .padding(.bottom, 24)
             }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                // NAV-04: rows under the top bar can't be swiped.
+                proxy.frame(in: .global).minY + proxy.safeAreaInsets.top
+            } action: { top in
+                shell.swipeArbiter.rowsTop = top
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 // The top of what is visible below the top bar, in content coordinates.
                 geometry.contentOffset.y + geometry.contentInsets.top

@@ -314,8 +314,18 @@ struct RootView: View {
     private func screenSwipe(width: CGFloat) -> HorizontalPan {
         HorizontalPan(
             leadingEdgeExclusion: screenSwipeEdgeExclusion,
+            onBegan: { value in
+                // NAV-04: a swipe to the right that starts on a habit row belongs to the row.
+                if swipeEnabled && shell.selection == .habits {
+                    _ = shell.swipeArbiter.begin(at: value.start, translation: value.translation)
+                }
+            },
             onChanged: { value in
-                guard swipeEnabled, !shell.swipeArbiter.rowRecentlySwiped else {
+                if shell.swipeArbiter.isRowSwipe {
+                    shell.swipeArbiter.changed(value.translation)
+                    return
+                }
+                guard swipeEnabled else {
                     dragOffset = 0
                     return
                 }
@@ -326,7 +336,11 @@ struct RootView: View {
                 dragOffset = atEdge ? Self.rubberBand(value.translation, width: width) : value.translation
             },
             onEnded: { value in
-                guard swipeEnabled, !shell.swipeArbiter.rowRecentlySwiped else {
+                if shell.swipeArbiter.isRowSwipe {
+                    shell.swipeArbiter.ended(value.translation, velocity: value.velocity)
+                    return
+                }
+                guard swipeEnabled else {
                     withAnimation(Self.slide(reduceMotion: reduceMotion)) { dragOffset = 0 }
                     return
                 }
@@ -348,6 +362,7 @@ struct RootView: View {
                 }
             },
             onCancelled: {
+                shell.swipeArbiter.cancelled()
                 withAnimation(Self.slide(reduceMotion: reduceMotion)) { dragOffset = 0 }
             }
         )
