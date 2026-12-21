@@ -116,37 +116,38 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 @MainActor
 final class SwipeArbiter {
     struct RowHandler {
-        var frame: CGRect = .zero
         var changed: (CGFloat) -> Void
         var ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
         var cancelled: () -> Void
     }
 
     private var rows: [String: RowHandler] = [:]
+    /// Kept apart from the handlers, because a row can lay out before it registers.
+    private var frames: [String: CGRect] = [:]
     private var activeRow: String?
     /// The top of Day view's visible area, below the top bar, in window coordinates. Rows that have
     /// scrolled under the top bar can't be swiped.
     var rowsTop: CGFloat = 0
 
     func register(_ id: String, changed: @escaping (CGFloat) -> Void, ended: @escaping (CGFloat, CGFloat) -> Void, cancelled: @escaping () -> Void) {
-        let frame = rows[id]?.frame ?? .zero
-        rows[id] = RowHandler(frame: frame, changed: changed, ended: ended, cancelled: cancelled)
+        rows[id] = RowHandler(changed: changed, ended: ended, cancelled: cancelled)
     }
 
     func unregister(_ id: String) {
         rows[id] = nil
+        frames[id] = nil
         if activeRow == id { activeRow = nil }
     }
 
     func setFrame(_ frame: CGRect, for id: String) {
-        rows[id]?.frame = frame
+        frames[id] = frame
     }
 
     /// Called as a swipe begins. Returns true when a row takes it.
     func begin(at point: CGPoint, translation: CGFloat) -> Bool {
         activeRow = nil
         guard translation > 0, point.y >= rowsTop else { return false }
-        activeRow = rows.first { $0.value.frame.contains(point) }?.key
+        activeRow = rows.keys.first { frames[$0]?.contains(point) == true }
         return activeRow != nil
     }
 
@@ -156,8 +157,11 @@ final class SwipeArbiter {
     private(set) var lastBegin = ""
 
     func describeBegin(at point: CGPoint, translation: CGFloat) -> String {
-        let frames = rows.map { "\($0.key.prefix(8)):\(Int($0.value.frame.minX)),\(Int($0.value.frame.minY)),\(Int($0.value.frame.width))x\(Int($0.value.frame.height))" }
-        return "p=\(Int(point.x)),\(Int(point.y)) t=\(Int(translation)) top=\(Int(rowsTop)) rows=\(rows.count) " + frames.joined(separator: " ")
+        let list = rows.keys.map { key -> String in
+            let f = frames[key] ?? .zero
+            return "\(key.prefix(8)):\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width))x\(Int(f.height))"
+        }
+        return "p=\(Int(point.x)),\(Int(point.y)) t=\(Int(translation)) top=\(Int(rowsTop)) rows=\(rows.count) " + list.joined(separator: " ")
     }
 
     func changed(_ translation: CGFloat) {
