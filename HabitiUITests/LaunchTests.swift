@@ -232,13 +232,18 @@ final class LaunchTests: XCTestCase {
         let water = element(app, "row.Drink water")
         XCTAssertTrue(water.waitForExistence(timeout: 5))
         XCTAssertTrue(water.label.contains("3 of 8"), water.label)
-        // Day view opens on now, which leaves Any time under the top bar: scroll it into view.
-        for _ in 0..<3 where !water.isHittable {
+        // Day view opens on now, which can leave Any time under the top bar: scroll it into view,
+        // below the picker and the reminders banner.
+        func barBottom() -> CGFloat {
+            let banner = element(app, "banner.reminders")
+            return max(element(app, "habits.period").frame.maxY, banner.exists ? banner.frame.maxY : 0)
+        }
+        for _ in 0..<4 where water.frame.minY < barBottom() + 8 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
             sleep(1)
         }
-        XCTAssertTrue(water.isHittable)
+        XCTAssertGreaterThan(water.frame.minY, barBottom())
 
         // The first swipe logs the glasses still needed. A steady drag, like a finger, rather than
         // XCTest's quick swipe.

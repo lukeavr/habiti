@@ -20,6 +20,7 @@ enum HabitsPeriod: String, CaseIterable, Identifiable {
 struct HabitsScreen: View {
     @Environment(HabitStore.self) private var store
     @Environment(ReminderScheduler.self) private var reminders
+    @Environment(ShellState.self) private var shell
     // Remembered while the app runs, but the app always starts on Day (NAV-05, LCH-03).
     @State private var period: HabitsPeriod = .day
     /// Banners can be dismissed, and come back on the next launch if the problem is still there
@@ -68,6 +69,12 @@ struct HabitsScreen: View {
                         .padding(.bottom, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.frame(in: .global).maxY
+                } action: { bottom in
+                    // NAV-04: rows that have scrolled under the top bar can't be swiped.
+                    shell.swipeArbiter.rowsTop = bottom
                 }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
