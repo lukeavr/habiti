@@ -1,0 +1,223 @@
+import HabitiCore
+import SwiftUI
+
+/// One habit row in Day view (DV-04, DV-05), with its tap, swipe and long-press menu (spec 4.4
+/// and 4.9).
+struct HabitRow: View {
+    let habit: Habit
+    let history: HabitHistory
+    let day: LocalDay
+    let today: LocalDay
+    /// The row's slot on the timeline (`.some(nil)` in Any time), or nil for a whole-habit row
+    /// such as in "Not due today".
+    let slot: WallClockTime??
+    let openLog: (WallClockTime?, Bool) -> Void
+    let delete: () -> Void
+
+    @Environment(AppSettings.self) private var settings
+    @Environment(HabitStore.self) private var store
+    @Environment(ShellState.self) private var shell
+    @State private var dragOffset: CGFloat = 0
+
+    /// How far a swipe must travel to complete the row.
+    private static let swipeThreshold: CGFloat = 80
+
+    var body: some View {
+        let version = history.rules.version(on: day)
+        let progress = history.progress(on: day)
+        let measure = version.tracking.measure
+        let rowDone = isRowDone(progress: progress, measure: measure)
+        let fraction = rowFraction(progress: progress, measure: measure)
+        let editable = LoggingWindow.canLog(day, today: today)
+
+        HStack(spacing: 12) {
+            HabitIconView(icon: habit.icon)
+            Text(habit.name)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let trailing = trailingText(progress: progress, measure: measure) {
+                Text(trailing)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            CompletionCircle(fraction: fraction, complete: rowDone)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 56)
+        .background {
+            // Completed rows stay in place with a filled accent background (DV-05). Rows are
+            // content, so they use solid backgrounds rather than glass (LG-1).
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(rowDone ? AnyShapeStyle(HabitTint.color(for: habit).opacity(0.22)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
+        }
+        .contentShape(.rect(cornerRadius: 16))
+        .opacity(editable ? 1 : 0.45)
+        .offset(x: dragOffset)
+        .background(alignment: .leading) {
+            if dragOffset > 0 {
+                Image(systemName: rowDone ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color.accentColor)
+                    .opacity(min(dragOffset / Self.swipeThreshold, 1))
+                    .padding(.leading, 12)
+            }
+        }
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 16))
+        .onTapGesture { handle(.tap) }
+        .gesture(rowSwipe)
+        .contextMenu { menu(measure: measure) }
+        .animation(.snappy, value: rowDone)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel(rowDone: rowDone, progress: progress, measure: measure))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("row.\(habit.name)")
+        // Swipes are hard to discover with VoiceOver, so rows offer the same actions (spec 4.4).
+        .accessibilityAction(named: Text(rowDone ? "Undo" : "Complete")) { handle(.tap) }
+        .accessibilityAction(named: Text("Log amount")) { openLog(flatSlot, false) }
+        .accessibilityAction(named: Text("Edit habit")) { shell.editor = .edit(habit) }
+    }
+
+    private var flatSlot: WallClockTime? {
+        slot ?? nil
+    }
+
+    private func isRowDone(progress: OccurrenceProgress, measure: Measure?) -> Bool {
+        if measure == nil, let slot {
+            return progress.isDone(slot: slot) || progress.isComplete
+        }
+        return progress.isComplete
+    }
+
+    private func rowFraction(progress: OccurrenceProgress, measure: Measure?) -> Double {
+        if measure == nil, let slot {
+            return progress.isDone(slot: slot) || progress.isComplete ? 1 : 0
+        }
+        return progress.fraction(measure: measure)
+    }
+
+    /// The amount for measured habits ("12 of 20 pages"), otherwise the perfect streak when it is
+    /// 2 or more ("12 days") (DV-04).
+    private func trailingText(progress: OccurrenceProgress, measure: Measure?) -> String? {
+        if let measure {
+            return Wording.progress(total: progress.total, measure: measure)
+        }
+        guard day == today else { return nil }
+        let streak = history.streaks(today: today).currentPerfect
+        guard streak >= 2 else { return nil }
+        return Wording.streak(streak, unit: history.streakUnit(today: today))
+    }
+
+    private func accessibilityLabel(rowDone: Bool, progress: OccurrenceProgress, measure: Measure?) -> Text {
+        var parts = [habit.name]
+        if let slot, let time = slot {
+            parts.append(time.formatted)
+        }
+        if let measure {
+            parts.append(Wording.progress(total: progress.total, measure: measure))
+        }
+        parts.append(rowDone ? String(localized: "Done") : String(localized: "Not done"))
+        return Text(parts.joined(separator: ", "))
+    }
+
+    private var rowSwipe: HorizontalPan {
+        HorizontalPan(
+            direction: .rightOnly,
+            onBegan: { shell.swipeArbiter.rowSwipeHappened() },
+            onChanged: { value in
+                shell.swipeArbiter.rowSwipeHappened()
+                dragOffset = max(0, min(value.translation, 140))
+            },
+            onEnded: { value in
+                shell.swipeArbiter.rowSwipeHappened()
+                if value.translation > Self.swipeThreshold || value.velocity > 900 {
+                    handle(.swipeRight)
+                }
+                withAnimation(.spring(duration: 0.35)) { dragOffset = 0 }
+            },
+            onCancelled: {
+                withAnimation(.spring(duration: 0.35)) { dragOffset = 0 }
+            }
+        )
+    }
+
+    private func handle(_ gesture: RowGesture) {
+        guard LoggingWindow.canLog(day, today: today) else {
+            // DV-09: older days are dimmed and can't be changed.
+            store.showOldDayMessage()
+            return
+        }
+        let command = RowCommands.command(
+            for: gesture,
+            version: history.rules.version(on: day),
+            progress: history.progress(on: day),
+            slot: slot,
+            tap: habit.tapBehaviour ?? settings.tapDefault,
+            swipe: habit.swipeBehaviour ?? settings.swipeDefault,
+            canUndoCompletion: store.canUndoCompletion(of: habit, day: day)
+        )
+        if command == .openLog {
+            openLog(flatSlot, false)
+        } else {
+            withAnimation(.snappy) {
+                store.perform(command, on: habit, day: day)
+            }
+        }
+    }
+
+    /// The long-press menu (spec 4.9). Details arrives with Habit detail in M3, and Pause with
+    /// pausing in M2.
+    @ViewBuilder
+    private func menu(measure: Measure?) -> some View {
+        Button("Edit habit", systemImage: "pencil") {
+            shell.editor = .edit(habit)
+        }
+        Button("Add note", systemImage: "note.text") {
+            openLog(flatSlot, true)
+        }
+        if measure != nil {
+            Button("Log amount…", systemImage: "plus.forwardslash.minus") {
+                openLog(flatSlot, false)
+            }
+        }
+        Button("Archive", systemImage: "archivebox") {
+            withAnimation { store.archive(habit) }
+        }
+        Button("Delete…", systemImage: "trash", role: .destructive) {
+            delete()
+        }
+    }
+}
+
+/// The completion circle: empty, a part-filled ring for partial or in progress, or filled with a
+/// tick when complete (DV-04).
+struct CompletionCircle: View {
+    let fraction: Double
+    let complete: Bool
+    var size: CGFloat = 28
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.secondary.opacity(0.35), lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: complete ? 1 : fraction)
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if complete {
+                Circle().fill(Color.accentColor)
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.45, weight: .bold))
+                    .foregroundStyle(.white)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .frame(width: size, height: size)
+        .animation(.snappy, value: fraction)
+        .animation(.snappy, value: complete)
+        .accessibilityHidden(true)
+    }
+}

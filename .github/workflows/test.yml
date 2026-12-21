@@ -46,6 +46,22 @@ jobs:
             -resultBundlePath build/Test.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Export the screenshots
+        if: always()
+        run: |
+          mkdir -p build/screenshots
+          xcrun xcresulttool export attachments --path build/Test.xcresult --output-path build/screenshots || true
+          ls build/screenshots | head -50
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: build/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Keep the test results
         if: failure()
         uses: actions/upload-artifact@v7
