@@ -108,7 +108,9 @@ final class LaunchTests: XCTestCase {
         app.buttons["Delete…"].firstMatch.tap()
         sleep(1)
         screenshot(app, "13 Delete confirmation")
-        app.buttons["Cancel"].firstMatch.tap()
+        // iOS 27 shows the confirmation as a popover; tapping outside closes it, like Cancel.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        sleep(1)
 
         app.buttons["Add habit"].firstMatch.tap()
         XCTAssertTrue(element(app, "editor.name").waitForExistence(timeout: 5))
