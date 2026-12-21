@@ -196,6 +196,38 @@ public enum ProgressCalculator {
     }
 }
 
+/// Progress towards a quota in one period, such as "1 of 3 this week" (DV-02).
+public struct QuotaProgress: Sendable, Hashable {
+    public var period: ClosedRange<LocalDay>
+    public var per: QuotaPeriod
+    /// The days in the period on which the habit was done.
+    public var doneDays: Set<LocalDay>
+    /// How many different days are needed.
+    public var times: Int
+    /// How many done days make the period partial.
+    public var partialDays: Int
+
+    public var doneCount: Int { doneDays.count }
+    public var isMet: Bool { doneCount >= times }
+
+    public var state: ProgressState {
+        if isMet { return .complete }
+        if doneCount >= partialDays { return .partial }
+        return doneCount > 0 ? .inProgress : .toDo
+    }
+}
+
+/// One occurrence for streaks: a due day, or a whole quota period.
+public struct OccurrenceResult: Sendable, Hashable {
+    /// The first day of the occurrence.
+    public var first: LocalDay
+    /// The last day of the occurrence: its window closes at the end of this day.
+    public var last: LocalDay
+    /// How it ended, or for the open occurrence, how it stands so far (nil until it is at least
+    /// partial).
+    public var outcome: Outcome?
+}
+
 /// A habit's rules and logs together, for working out progress and streaks.
 public struct HabitHistory: Sendable {
     public var rules: HabitRules
@@ -205,29 +237,131 @@ public struct HabitHistory: Sendable {
     public init(rules: HabitRules, logs: [LogEntry]) {
         self.rules = rules
         self.logsByDay = Dictionary(grouping: logs, by: \.day)
+        // "After last completion" schedules count from the last completion (design 4.5), so the
+        // rules need to know the completed days.
+        if rules.versions.contains(where: { $0.frequency.isAfterCompletion }) {
+            var completed = Set<LocalDay>()
+            for day in logsByDay.keys where ProgressCalculator.progress(version: rules.version(on: day), logs: logsByDay[day] ?? []).isComplete {
+                completed.insert(day)
+            }
+            self.rules.completedDays = completed
+        }
     }
 
-    /// The progress of the occurrence on `day`, judged with the version in force that day. Days
-    /// that aren't due can still have extra logs (DV-13), and are judged the same way.
+    /// The progress of one day, judged with the version in force that day. Days that aren't due
+    /// can still have extra logs (DV-13), and are judged the same way. For a quota habit this is
+    /// the day's own log; use `quotaProgress(containing:)` for the period.
     public func progress(on day: LocalDay) -> OccurrenceProgress {
         ProgressCalculator.progress(version: rules.version(on: day), logs: logsByDay[day] ?? [])
     }
 
-    /// Current and best streaks (spec 3.4). Every due day before today is closed; today, if due,
-    /// is open and never breaks a streak. Not-due days are skipped, and extra logs on them never
-    /// help or hurt (STK-03, DV-13).
-    public func streaks(today: LocalDay) -> StreakSummary {
-        let closed = rules.occurrences(from: rules.start, through: today.adding(days: -1))
-            .map { progress(on: $0).outcome }
-        let open = rules.isDue(on: today) ? progress(on: today).openOutcome : nil
-        return StreakCalculator.summarize(closed: closed, open: open)
+    /// Progress towards the quota in the period containing `day`, for quota habits (DV-02, M2-03).
+    /// Only days within the habit's active days count.
+    public func quotaProgress(containing day: LocalDay) -> QuotaProgress? {
+        let version = rules.version(on: day)
+        guard let quota = version.frequency.quota else { return nil }
+        let period = QuotaPeriods.period(containing: day, per: quota.per, weekStart: rules.weekStart)
+        var done = Set<LocalDay>()
+        for (logDay, _) in logsByDay where period.contains(logDay) && logDay >= rules.start {
+            if rules.version(on: logDay).frequency.isQuota && progress(on: logDay).isComplete {
+                done.insert(logDay)
+            }
+        }
+        return QuotaProgress(
+            period: period,
+            per: quota.per,
+            doneDays: done,
+            times: quota.times,
+            partialDays: QuotaPeriods.partialDays(times: quota.times, partialMinimum: version.partialMinimum)
+        )
     }
 
-    /// The unit a streak is counted in (STK-05): days for habits due every day, occurrences for
-    /// the other simple presets. Quotas (weeks and months) arrive in M2.
+    /// The state shown on a row and used for feedback: the period's progress for quota habits,
+    /// otherwise the day's own progress.
+    public func displayState(on day: LocalDay) -> ProgressState {
+        quotaProgress(containing: day)?.state ?? progress(on: day).state
+    }
+
+    /// Every occurrence from the start to the one that contains `today`, oldest first (spec 3.2).
+    ///
+    /// - Daily-based schedules: one occurrence per due day.
+    /// - Quotas: one occurrence per due week or month (STK-05).
+    /// - Every occurrence that closed before today has an outcome; the open one (today's day, or
+    ///   the current period) has one only once it is at least partial, so it never breaks a
+    ///   streak (STK-02). Not-due days are skipped (STK-03).
+    public func occurrences(through today: LocalDay) -> (closed: [OccurrenceResult], open: OccurrenceResult?) {
+        var closed: [OccurrenceResult] = []
+        var open: OccurrenceResult?
+        var day = rules.start
+        let lastDay = rules.lastDay
+        let finalDay = lastDay.map { min($0, today) } ?? today
+        while day <= finalDay {
+            let version = rules.version(on: day)
+            if let quota = version.frequency.quota {
+                let period = QuotaPeriods.period(containing: day, per: quota.per, weekStart: rules.weekStart)
+                // The part of the period this version covers.
+                let nextVersion = rules.versions.first { $0.effectiveFrom > day }?.effectiveFrom
+                var segmentEnd = period.upperBound
+                if let nextVersion, nextVersion <= segmentEnd { segmentEnd = nextVersion.adding(days: -1) }
+                if rules.isDue(on: day) || (day...segmentEnd).contains(where: rules.isDue(on:)) {
+                    let progress = quotaProgress(containing: day)!
+                    if period.upperBound < today {
+                        closed.append(OccurrenceResult(first: period.lowerBound, last: period.upperBound, outcome: Self.outcome(progress.state)))
+                    } else {
+                        open = OccurrenceResult(first: period.lowerBound, last: period.upperBound, outcome: Self.openOutcome(progress.state))
+                    }
+                }
+                day = segmentEnd.adding(days: 1)
+                continue
+            }
+            if rules.isDue(on: day) {
+                let progress = self.progress(on: day)
+                if day < today {
+                    closed.append(OccurrenceResult(first: day, last: day, outcome: progress.outcome))
+                } else {
+                    open = OccurrenceResult(first: day, last: day, outcome: progress.openOutcome)
+                }
+            }
+            day = day.adding(days: 1)
+        }
+        return (closed, open)
+    }
+
+    private static func outcome(_ state: ProgressState) -> Outcome {
+        switch state {
+        case .complete: return .complete
+        case .partial: return .partial
+        case .toDo, .inProgress: return .failed
+        }
+    }
+
+    private static func openOutcome(_ state: ProgressState) -> Outcome? {
+        switch state {
+        case .complete: return .complete
+        case .partial: return .partial
+        case .toDo, .inProgress: return nil
+        }
+    }
+
+    /// Current and best streaks (spec 3.4). Every occurrence that closed before today counts; the
+    /// open one never breaks a streak. Not-due days are skipped, and extra logs on them never help
+    /// or hurt (STK-03, DV-13).
+    public func streaks(today: LocalDay) -> StreakSummary {
+        let (closed, open) = occurrences(through: today)
+        return StreakCalculator.summarize(occurrences: closed, open: open)
+    }
+
+    /// The unit a streak is counted in (STK-05): days for habits due every day, weeks or months for
+    /// quotas, and occurrences for everything else.
     public func streakUnit(today: LocalDay) -> StreakUnit {
-        if case .everyDay = rules.version(on: today).frequency {
-            return .days
+        let version = rules.version(on: today)
+        if version.cycle == nil {
+            switch version.frequency {
+            case .everyDay: return .days
+            case .quota(_, .week): return .weeks
+            case .quota(_, .month): return .months
+            default: break
+            }
         }
         return .occurrences
     }

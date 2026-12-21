@@ -57,6 +57,9 @@ public struct LocalDay: Hashable, Comparable, Sendable, Codable, CustomStringCon
         return era * 146_097 + doe - 719_468
     }
 
+    /// A day far in the future, used for pauses that run "until I resume".
+    public static let distantFuture = LocalDay(year: 9999, month: 12, day: 31)!
+
     public var weekday: Weekday {
         // 1 January 1970 was a Thursday (raw value 5).
         let index = ((daysSinceEpoch % 7) + 7 + 4) % 7 // 0 = Sunday
@@ -132,5 +135,16 @@ public struct WallClockTime: Hashable, Comparable, Sendable, Codable, CustomStri
 
     public var description: String {
         (hour < 10 ? "0\(hour)" : "\(hour)") + ":" + (minute < 10 ? "0\(minute)" : "\(minute)")
+    }
+}
+
+/// Days can be counted through, so a range of days such as a week can be iterated.
+extension LocalDay: Strideable {
+    public func distance(to other: LocalDay) -> Int {
+        days(until: other)
+    }
+
+    public func advanced(by n: Int) -> LocalDay {
+        adding(days: n)
     }
 }

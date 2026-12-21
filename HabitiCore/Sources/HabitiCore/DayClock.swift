@@ -93,6 +93,14 @@ public struct DayClock: Sendable {
         return Self.date(high)
     }
 
+    /// The instant of a slot time on a Habiti day. With a 03:00 boundary, a 01:30 slot on Monday
+    /// happens on the calendar date Tuesday (DAY-01).
+    public func instant(ofSlot time: WallClockTime, onHabitDay day: LocalDay) -> Date {
+        let boundary = boundaries.boundary(startingDay: day)
+        let date = time < boundary ? day.adding(days: 1) : day
+        return instant(of: time, on: date)
+    }
+
     private static func date(_ seconds: Int) -> Date {
         Date(timeIntervalSince1970: TimeInterval(seconds))
     }
