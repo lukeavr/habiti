@@ -30,8 +30,8 @@ struct DayView: View {
     @State private var expandedQuiet: [LocalDay: Set<Int>] = [:]
     @State private var logTarget: LogTarget?
     @State private var deleteTarget: Habit?
-    /// How far the top bar reaches into the scroll view, so the day just below it can be found.
-    @State private var topInset: CGFloat = 0
+    /// Where each loaded day starts, to find the day just below the top bar (DV-01).
+    @State private var dayStarts = DayStarts()
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -129,24 +129,24 @@ struct DayView: View {
                                 nowVisible: $nowVisible
                             )
                         }
-                        .onGeometryChange(for: Bool.self) { proxy in
-                            // DV-01: the day whose rows sit just below the top bar is the day in view,
-                            // as a pinned header would show it.
-                            let frame = proxy.frame(in: .scrollView)
-                            let line = topInset + 1
-                            return frame.minY <= line && frame.maxY > line
-                        } action: { inView in
-                            if inView { shell.dayInView = day }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.frame(in: .named(DayView.daysSpace)).minY
+                        } action: { start in
+                            dayStarts.starts[day] = start
+                            updateDayInView()
                         }
                         .id(day)
                     }
                 }
+                .coordinateSpace(.named(DayView.daysSpace))
                 .padding(.bottom, 24)
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentInsets.top
-            } action: { _, inset in
-                topInset = inset
+                // The top of what is visible below the top bar, in content coordinates.
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, top in
+                dayStarts.visibleTop = top
+                updateDayInView()
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -155,6 +155,10 @@ struct DayView: View {
                 Task { @MainActor in
                     proxy.scrollTo(DayView.nowID, anchor: .center)
                 }
+            }
+            .onChange(of: daysLoaded) {
+                // Older days were added above, so every day moved down: forget the old positions.
+                dayStarts.starts = [:]
             }
             .onChange(of: shell.scrollToNowToken) {
                 withAnimation(.snappy) { proxy.scrollTo(DayView.nowID, anchor: .center) }
@@ -177,6 +181,24 @@ struct DayView: View {
     }
 
     static let nowID = "now"
+    static let daysSpace = "days"
+
+    /// DV-01: the day whose rows sit just below the top bar is the day in view, as a pinned header
+    /// would show it. The header above the picker names it.
+    private func updateDayInView() {
+        let line = dayStarts.visibleTop + 1
+        let day = dayStarts.starts.filter { $0.value <= line }.max { $0.key < $1.key }?.key
+        if let day, day != shell.dayInView {
+            shell.dayInView = day
+        }
+    }
+}
+
+/// Where each day starts in Day view's content. A plain class, so recording positions while
+/// scrolling doesn't redraw the view.
+final class DayStarts {
+    var starts: [LocalDay: CGFloat] = [:]
+    var visibleTop: CGFloat = 0
 }
 
 /// The header above the Day, Week, Month and Year picker in Day view: the date of the day in view
