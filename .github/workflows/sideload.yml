@@ -1,0 +1,65 @@
+# Sideload (spec 12.6): builds an unsigned .ipa for installing with Sideloadly and a free
+# Apple ID. Run it by hand from the Actions tab, or push a tag such as m0-side1.
+# Needs no Apple account.
+name: Sideload
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "m*-side*"
+  # Also check pull requests that change how the .ipa is built.
+  pull_request:
+    paths:
+      - ".github/workflows/sideload.yml"
+      - "project.yml"
+      - "scripts/make-ipa.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: Build unsigned .ipa
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Set the build number
+        # Each run gets a higher build number, so iOS treats a new install as an update.
+        run: echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Archive without signing
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Habiti.xcodeproj \
+            -scheme Habiti \
+            -configuration Sideload \
+            -destination "generic/platform=iOS" \
+            -archivePath build/Habiti.xcarchive \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Pack Habiti-unsigned.ipa
+        run: scripts/make-ipa.sh build/Habiti.xcarchive build/Habiti-unsigned.ipa
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v7
+        with:
+          name: Habiti-unsigned-build${{ github.run_number }}
+          path: build/Habiti-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

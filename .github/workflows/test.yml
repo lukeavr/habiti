@@ -1,0 +1,55 @@
+# Test (spec 12.2): generates the Xcode project, builds the app and runs the launch smoke test
+# on the iOS Simulator. Needs no Apple account.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and launch test
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick a simulator
+        id: simulator
+        run: echo "udid=$(scripts/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and run the launch test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Habiti.xcodeproj \
+            -scheme Habiti \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -resultBundlePath build/Test.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: build/Test.xcresult
+          retention-days: 7

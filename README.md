@@ -1,2 +1,47 @@
-# habiti
-Habiti: a simple, elegant habit tracker for iOS and iPadOS 27
+# Habiti
+
+Habiti: a simple, elegant habit tracker for iOS and iPadOS 27.
+
+Everything is built on GitHub Actions, so no Mac is needed. The behaviour is defined in the
+Habiti Functional Specification v1.0; requirement IDs such as DAY-01 in the code and tests refer
+to it.
+
+## What's in the repository
+
+| Path | What it is |
+| --- | --- |
+| `project.yml` | The project description. [XcodeGen](https://github.com/yonaskolb/XcodeGen) turns it into `Habiti.xcodeproj` on the build machine, so the Xcode project file is never edited or committed. |
+| `Habiti/` | The SwiftUI app. |
+| `HabitiCore/` | A Swift package with the schedule and streak rules (spec section 3). Plain Swift, so its tests also run on Linux. |
+| `HabitiUITests/` | The launch smoke test, run on the iOS Simulator. |
+| `scripts/` | Small helper scripts used by the workflows. |
+| `.github/workflows/` | The three build workflows (below). |
+| `docs/` | Guides, including how to install a build on an iPhone from Windows. |
+
+## Workflows
+
+| Workflow | Runs | Does |
+| --- | --- | --- |
+| **Core tests** | Every push and pull request (Linux) | Runs the HabitiCore unit tests in about a minute. |
+| **Test** | Pushes to `main`, pull requests, or by hand (macOS, `xcode-27` runner) | Generates the Xcode project, builds the app and runs the launch test on the iOS Simulator. |
+| **Sideload** | By hand, or a tag such as `m0-side1` (macOS) | Builds `Habiti-unsigned.ipa` for installing with Sideloadly. |
+
+None of them needs an Apple account. The Beta (TestFlight) workflow comes after enrolment in the
+Apple Developer Program.
+
+To run a workflow by hand: open the **Actions** tab on GitHub, pick the workflow on the left,
+press **Run workflow**, keep the branch as `main` and press the green **Run workflow** button.
+
+## Installing on an iPhone
+
+See [docs/sideloading.md](docs/sideloading.md).
+
+## Running the core tests yourself
+
+You don't need to, because GitHub runs them on every push. If you want to on Windows, install
+Swift from swift.org (or use WSL), then:
+
+```
+cd HabitiCore
+swift test
+```

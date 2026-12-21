@@ -1,0 +1,28 @@
+# Core tests (spec 12.2): the HabitiCore unit tests on a Linux runner, on every push and pull
+# request. HabitiCore is plain Swift with Foundation only, so it doesn't need a Mac (FP10).
+name: Core tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: HabitiCore unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run tests
+        working-directory: HabitiCore
+        run: swift test
