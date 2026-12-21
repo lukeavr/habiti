@@ -1,0 +1,85 @@
+# XcodeGen spec (functional spec 12.1, FP8).
+# The Xcode project is generated from this file on the build machine:
+#   xcodegen generate
+# so Habiti.xcodeproj is never committed.
+name: Habiti
+
+options:
+  bundleIdPrefix: io.github.lukeavr
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+  developmentLanguage: en-GB
+
+# Debug and Release are the usual pair. Sideload is a Release build that stores data on the
+# device only and leaves out iCloud and Push Notifications, for installing with a free Apple ID
+# (functional spec 12.6).
+configs:
+  Debug: debug
+  Release: release
+  Sideload: release
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+
+packages:
+  HabitiCore:
+    path: HabitiCore
+
+targets:
+  Habiti:
+    type: application
+    platform: iOS
+    sources:
+      - Habiti
+    dependencies:
+      - package: HabitiCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti
+        PRODUCT_NAME: Habiti
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Habiti
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Sideload:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: SIDELOAD
+
+  HabitiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - HabitiUITests
+    dependencies:
+      - target: Habiti
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Habiti
+
+schemes:
+  Habiti:
+    build:
+      targets:
+        Habiti: all
+        HabitiUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - HabitiUITests
+    archive:
+      config: Release
