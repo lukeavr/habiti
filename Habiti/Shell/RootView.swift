@@ -40,8 +40,8 @@ final class ShellState {
 /// The navigation shell (spec 2.2 and 4.3).
 ///
 /// - The standard TabView draws the Liquid Glass tab bar, with the moving glass disc.
-/// - The + button is a tab with the search role, which iOS draws as a separate glass circle beside
-///   the tab bar. It appears on Habits only, so on Statistics and Settings the tab bar stretches
+/// - The + button is a tab with the iOS 27 prominent role, which iOS draws as a separate glass
+///   circle beside the tab bar. It appears on Habits only, so on Statistics and Settings the tab bar stretches
 ///   across the freed space with the system's glass morph (NAV-06). Tapping it opens the add
 ///   sheet instead of switching screens.
 /// - A horizontal swipe anywhere changes screen (FP2, NAV-02).
@@ -74,7 +74,7 @@ struct RootView: View {
                 SettingsPlaceholderScreen()
             }
             if shell.selection == .habits {
-                Tab("Add habit", systemImage: "plus", value: AppTab.add, role: .search) {
+                Tab("Add habit", systemImage: "plus", value: AppTab.add, role: .prominent) {
                     Color.clear
                 }
             }

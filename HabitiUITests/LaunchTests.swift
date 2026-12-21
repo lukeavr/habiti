@@ -97,8 +97,10 @@ final class LaunchTests: XCTestCase {
         let walk = element(app, "row.Walk")
         XCTAssertTrue(walk.waitForExistence(timeout: 5))
         walk.tap()
-        XCTAssertTrue(element(app, "toast").waitForExistence(timeout: 3))
+        let undo = element(app, "toast.undo")
+        let toastShown = undo.waitForExistence(timeout: 3)
         screenshot(app, "11 Completed with undo toast")
+        XCTAssertTrue(toastShown)
 
         walk.press(forDuration: 1.0)
         sleep(1)

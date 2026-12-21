@@ -297,7 +297,9 @@ struct DaySection: View {
                 Text(time.formatted)
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .leading)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 56, alignment: .leading)
                     .padding(.top, 18)
                 VStack(spacing: 8) {
                     if let group = plan.timed.first(where: { $0.time == time }) {
@@ -315,7 +317,7 @@ struct DaySection: View {
                 withAnimation(.snappy) { _ = expanded.insert(key) }
             } label: {
                 HStack(spacing: 8) {
-                    Color.clear.frame(width: 48)
+                    Color.clear.frame(width: 56)
                     VStack(alignment: .leading, spacing: 6) {
                         DottedLine()
                         if containsNow, let now {
@@ -368,7 +370,9 @@ struct NowLine: View {
             Text(time.formatted)
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 48, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 56, alignment: .leading)
             Capsule()
                 .fill(Color.accentColor)
                 .frame(height: 2)
