@@ -11,6 +11,7 @@ final class AppEnvironment {
     let container: ModelContainer
     let settings: AppSettings
     let store: HabitStore
+    let appearance: Appearance
     let shell = ShellState()
     let reminders = ReminderScheduler()
 
@@ -29,6 +30,13 @@ final class AppEnvironment {
             defaults = .standard
         }
         container = Persistence.makeContainer(inMemory: testing)
+        if testing {
+            let folder = URL.temporaryDirectory.appending(path: "UITestBackground", directoryHint: .isDirectory)
+            try? FileManager.default.removeItem(at: folder)
+            appearance = Appearance(defaults: defaults, directory: folder)
+        } else {
+            appearance = Appearance(defaults: defaults)
+        }
         settings = AppSettings(defaults: defaults)
         store = HabitStore(context: container.mainContext, settings: settings)
         if arguments.contains("-demoData") {
@@ -37,6 +45,19 @@ final class AppEnvironment {
         if arguments.contains("-milestoneHabit") {
             store.loadMilestoneTestHabit()
         }
+        if arguments.contains("-longHistory") {
+            store.loadLongHistory()
+        }
+        #if DEBUG
+        if arguments.contains("-sampleWallpaper") {
+            let appearance = appearance
+            Task { @MainActor in
+                appearance.useWallpaper(true)
+                try? await appearance.setBackground(SampleWallpaper.data())
+                appearance.chooseMatchBackground()
+            }
+        }
+        #endif
         reminders.attach(store: store, settings: settings, shell: shell)
         store.onChange = { [reminders] in reminders.refresh() }
 
@@ -46,6 +67,18 @@ final class AppEnvironment {
             store.checkMilestones(silently: true)
             defaults.set(true, forKey: Self.milestoneBaseline)
         }
+    }
+
+    /// Deletes every habit, setting and background image on this device, and goes back to onboarding
+    /// (SET-01, FD9).
+    func deleteAllData() {
+        // Close open pages first, so none of them shows a habit that is about to go.
+        shell.reset()
+        store.deleteAllHabits()
+        appearance.reset()
+        settings.reset()
+        reminders.registerCategories()
+        reminders.refresh()
     }
 
     /// iOS's background refresh: schedule the next one and top up reminders.
@@ -74,11 +107,13 @@ struct HabitiApp: App {
                 .environment(environment.store)
                 .environment(environment.shell)
                 .environment(environment.reminders)
+                .environment(environment.appearance)
         }
         .modelContainer(environment.container)
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                environment.appearance.applyMode()
                 // Top up reminders whenever the app opens (NTF-02), move ended habits to Archived
                 // (FP3), and celebrate milestones reached outside the app (MIL-05).
                 environment.store.archiveEndedHabits()

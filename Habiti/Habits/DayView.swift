@@ -77,18 +77,24 @@ struct DayView: View {
             }
             .accessibilityIdentifier("day.empty")
         } else if habits.allSatisfy({ !$0.isActive }) {
-            ContentUnavailableView(
-                "All your habits are archived",
-                systemImage: "archivebox",
-                description: Text("Archived and ended habits will be listed in Settings › Habits in M3.")
-            )
+            ContentUnavailableView {
+                Label("All your habits are archived", systemImage: "archivebox")
+            } description: {
+                Text("Restore one in Settings › Habits, or tap + to add a new habit.")
+            } actions: {
+                Button("Show archived") {
+                    shell.settingsPath = NavigationPath([SettingsPage.habits])
+                    shell.selection = .settings
+                }
+                .buttonStyle(.glassProminent)
+            }
         } else {
             timeline(today: today, now: now)
         }
     }
 
     private func timeline(today: LocalDay, now: WallClockTime) -> some View {
-        let histories = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.history) })
+        let histories = store.histories(of: habits)
         let byID = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0) })
         let planned = habits.map { $0.planned(from: histories[$0.id]!) }
         let earliest = habits.map { LocalDay(number: $0.startDay) }.min() ?? today
@@ -106,7 +112,7 @@ struct DayView: View {
                             .onAppear { daysLoaded += 14 }
                     }
                     ForEach(days, id: \.self) { day in
-                        let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayBoundary)
+                        let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayStart(of: day))
                         VStack(alignment: .leading, spacing: 0) {
                             // DV-06: a date line between days. The header above the picker names the
                             // day in view (DV-01).
@@ -151,23 +157,31 @@ struct DayView: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onAppear {
-                // LCH-03: open on today, scrolled so the current time is in view.
-                Task { @MainActor in
-                    proxy.scrollTo(DayView.nowID, anchor: .center)
+                // LCH-03: open on today, scrolled so the current time is in view, or on the day tapped
+                // in another view (M3-02).
+                if shell.dayRequest != nil {
+                    showRequestedDay(earliest: earliest, today: today, proxy: proxy)
+                } else {
+                    Task { @MainActor in
+                        proxy.scrollTo(DayView.nowID, anchor: .center)
+                    }
                 }
+            }
+            .onChange(of: shell.dayRequest) {
+                showRequestedDay(earliest: earliest, today: today, proxy: proxy)
             }
             .onChange(of: daysLoaded) {
                 // Older days were added above, so every day moved down: forget the old positions.
                 dayStarts.starts = [:]
             }
             .onChange(of: shell.scrollToNowToken) {
-                withAnimation(.snappy) { proxy.scrollTo(DayView.nowID, anchor: .center) }
+                scrollToNow(today: today, proxy: proxy)
             }
             .overlay(alignment: .topTrailing) {
                 if !nowVisible {
                     // DV-07: the Today button, shown when today is out of view.
                     Button("Today") {
-                        withAnimation(.snappy) { proxy.scrollTo(DayView.nowID, anchor: .center) }
+                        scrollToNow(today: today, proxy: proxy)
                     }
                     .buttonStyle(.glass)
                     .padding(.trailing, 16)
@@ -182,6 +196,40 @@ struct DayView: View {
 
     static let nowID = "now"
     static let daysSpace = "days"
+
+    /// DV-07: back to now. From far away today isn't laid out yet, so it goes to the day first.
+    private func scrollToNow(today: LocalDay, proxy: ScrollViewProxy) {
+        if (shell.dayInView ?? today).days(until: today) > 2 {
+            proxy.scrollTo(today, anchor: .bottom)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                proxy.scrollTo(DayView.nowID, anchor: .center)
+            }
+        } else {
+            withAnimation(.snappy) { proxy.scrollTo(DayView.nowID, anchor: .center) }
+        }
+    }
+
+    /// Scrolls to the day tapped in Week, Month, Year or Habit detail, loading it first if needed.
+    private func showRequestedDay(earliest: LocalDay, today: LocalDay, proxy: ScrollViewProxy) {
+        guard let requested = shell.dayRequest else { return }
+        shell.dayRequest = nil
+        let day = min(max(requested, earliest), today)
+        guard day != today else {
+            scrollToNow(today: today, proxy: proxy)
+            return
+        }
+        nowVisible = false
+        daysLoaded = max(daysLoaded, day.days(until: today) + 7)
+        Task { @MainActor in
+            // The list works out the heights of the days in between as it goes, so the position is
+            // set again once they have been laid out.
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(60))
+                proxy.scrollTo(day, anchor: .top)
+            }
+        }
+    }
 
     /// DV-01: the day whose rows sit just below the top bar is the day in view, as a pinned header
     /// would show it. The header above the picker names it.
@@ -226,7 +274,7 @@ struct DayHeader: View {
             if habits.contains(where: \.isActive) {
                 summary(day: day, today: today)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.habitiSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -236,9 +284,9 @@ struct DayHeader: View {
     }
 
     private func summary(day: LocalDay, today: LocalDay) -> Text {
-        let histories = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.history) })
+        let histories = store.histories(of: habits)
         let planned = habits.map { $0.planned(from: histories[$0.id]!) }
-        let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayBoundary)
+        let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayStart(of: day))
         let done = plan.due.filter { histories[$0]?.progress(on: day).isComplete == true }.count
         if plan.due.isEmpty {
             return Text(day == today ? "Nothing due today." : "Nothing was due.")
@@ -259,7 +307,7 @@ struct DayDivider: View {
         HStack(spacing: 8) {
             Text(day == today ? String(localized: "Today") : Wording.dayTitle(day))
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.habitiSecondary)
                 .fixedSize()
             Rectangle()
                 .fill(.separator)
@@ -292,7 +340,7 @@ struct DaySection: View {
     var body: some View {
         let items = TimelineLayout.layout(
             times: plan.timed.map(\.time),
-            dayStart: settings.dayBoundary,
+            dayStart: settings.dayStart(of: day),
             now: now,
             expanded: expanded
         )
@@ -304,7 +352,7 @@ struct DaySection: View {
             if !plan.anyTime.isEmpty {
                 Text("Any time")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.habitiSecondary)
                     .padding(.top, 4)
                 ForEach(plan.anyTime, id: \.self) { id in
                     row(id, slot: .some(nil))
@@ -332,7 +380,7 @@ struct DaySection: View {
                 } label: {
                     Text("Not due today (\(plan.notDue.count))")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.habitiSecondary)
                 }
                 .padding(.top, 12)
                 .accessibilityIdentifier("day.notDue")
@@ -372,7 +420,7 @@ struct DaySection: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(time.formatted)
                     .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.habitiSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(width: 56, alignment: .leading)
@@ -401,7 +449,7 @@ struct DaySection: View {
                         }
                         Text("\(hours) quiet hours")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.habitiSecondary)
                         DottedLine()
                     }
                 }
@@ -445,12 +493,12 @@ struct NowLine: View {
         HStack(spacing: 6) {
             Text(time.formatted)
                 .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.habitiAccent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: 56, alignment: .leading)
             Capsule()
-                .fill(Color.accentColor)
+                .fill(Color.habitiAccent)
                 .frame(height: 2)
         }
         .accessibilityElement(children: .ignore)

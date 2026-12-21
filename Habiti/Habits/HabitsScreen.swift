@@ -1,5 +1,6 @@
-import UIKit
+import HabitiCore
 import SwiftUI
+import UIKit
 
 /// The Day, Week, Month and Year views of the Habits screen (G5).
 enum HabitsPeriod: String, CaseIterable, Identifiable {
@@ -21,26 +22,23 @@ struct HabitsScreen: View {
     @Environment(HabitStore.self) private var store
     @Environment(ReminderScheduler.self) private var reminders
     @Environment(ShellState.self) private var shell
-    // Remembered while the app runs, but the app always starts on Day (NAV-05, LCH-03).
-    @State private var period: HabitsPeriod = .day
     /// Banners can be dismissed, and come back on the next launch if the problem is still there
     /// (design section 11.3).
     @State private var remindersBannerDismissed = false
 
     var body: some View {
-        NavigationStack {
+        @Bindable var shell = shell
+        let period = shell.period
+        NavigationStack(path: $shell.habitsPath) {
             Group {
                 switch period {
                 case .day:
                     DayView()
                 case .week, .month, .year:
-                    ContentUnavailableView(
-                        "Coming in a later build",
-                        systemImage: "square.grid.3x3.fill",
-                        description: Text("Week, Month and Year views arrive in M3.")
-                    )
+                    OverviewScreen(period: period)
                 }
             }
+            .habitiBackground()
             // The top bar: a segmented picker, which iOS draws as a glass capsule with a sliding
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
             .safeAreaBar(edge: .top) {
@@ -52,7 +50,7 @@ struct HabitsScreen: View {
                             .padding(.top, 4)
                             .padding(.bottom, 10)
                     }
-                    Picker("View", selection: $period) {
+                    Picker("View", selection: $shell.period) {
                         ForEach(HabitsPeriod.allCases) { period in
                             Text(period.title).tag(period)
                         }
@@ -61,6 +59,12 @@ struct HabitsScreen: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
                     .accessibilityIdentifier("habits.period")
+                    if let holiday = store.holiday, holiday.startDay <= store.today.number {
+                        HolidayBanner(until: LocalDay(number: holiday.endDay ?? holiday.startDay))
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     if showRemindersBanner {
                         RemindersOffBanner(permission: reminders.permission) {
                             withAnimation(.snappy) { remindersBannerDismissed = true }
@@ -78,6 +82,9 @@ struct HabitsScreen: View {
                 }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
+            .navigationDestination(for: HabitRoute.self) { route in
+                HabitDetailScreen(habitID: route.habitID)
+            }
         }
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
@@ -138,6 +145,35 @@ struct RemindersOffBanner: View {
         .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("banner.reminders")
+    }
+}
+
+/// "Holiday mode until 3 January" with an End button, on the Habits screen while Holiday mode is on
+/// (spec 4.17).
+struct HolidayBanner: View {
+    let until: LocalDay
+    @Environment(HabitStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "beach.umbrella.fill")
+                .foregroundStyle(Color.habitiAccent)
+            Text("Holiday mode until \(until.date.formatted(.dateTime.day().month(.wide)))")
+                .font(.footnote.weight(.medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("End") {
+                withAnimation(.snappy) { store.endHoliday() }
+            }
+            .font(.footnote.weight(.semibold))
+            .buttonStyle(.glass)
+            .accessibilityIdentifier("holiday.end")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("banner.holiday")
     }
 }
 

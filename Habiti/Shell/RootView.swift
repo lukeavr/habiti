@@ -15,11 +15,13 @@ enum AppTab: Hashable {
 enum EditorTarget: Identifiable {
     case new(HabitDraft)
     case edit(Habit)
+    /// A habit that ended, starting again from a new date (FP3).
+    case restart(Habit)
 
     var id: String {
         switch self {
         case .new: return "new"
-        case .edit(let habit): return habit.id.uuidString
+        case .edit(let habit), .restart(let habit): return habit.id.uuidString
         }
     }
 }
@@ -43,7 +45,52 @@ final class ShellState {
     var openedFromNotification = false
     /// A log screen to open, from a reminder's Log… button (spec 5.2).
     var pendingLog: PendingLog?
+    /// The Habits view shown: Day, Week, Month or Year. Remembered while the app runs, and Day at each
+    /// launch (NAV-05, LCH-03).
+    var period: HabitsPeriod = .day
+    /// Habit detail pushed on Habits or on Statistics.
+    var habitsPath: [HabitRoute] = []
+    var statisticsPath: [HabitRoute] = []
+    /// A day for Day view to scroll to, after a tap in Week, Month, Year or Habit detail (M3-02).
+    var dayRequest: LocalDay?
+    /// True while the Statistics cards are being edited, when a sideways drag belongs to the list.
+    var editingStatistics = false
     @ObservationIgnored let swipeArbiter = SwipeArbiter()
+
+    /// Opens a day in Day view (WK-02, MN-02, YR-01, HD-05).
+    func openDay(_ day: LocalDay) {
+        dayRequest = day
+        habitsPath = []
+        period = .day
+        selection = .habits
+    }
+
+    /// Whether Habit detail is open on the current screen. The back swipe goes back there, and the
+    /// screen swipe is off (NAV-03).
+    var showsDetail: Bool {
+        switch selection {
+        case .habits: return !habitsPath.isEmpty
+        case .statistics: return !statisticsPath.isEmpty
+        case .settings: return false
+        }
+    }
+
+    /// Back to how the app starts, for Delete all data (SET-01).
+    func reset() {
+        settingsPath = NavigationPath()
+        habitsPath = []
+        statisticsPath = []
+        period = .day
+        dayInView = nil
+        dayRequest = nil
+        editingStatistics = false
+        selection = .habits
+    }
+}
+
+/// Habit detail for one habit (spec 4.15).
+struct HabitRoute: Hashable {
+    let habitID: UUID
 }
 
 /// The navigation shell (spec 2.2 and 4.3).
@@ -65,6 +112,7 @@ struct RootView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
+    @Environment(Appearance.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
@@ -112,6 +160,9 @@ struct RootView: View {
             .overlay {
                 addButtonLayer(in: geometry)
             }
+            .onChange(of: WindowSize(geometry), initial: true) { _, size in
+                appearance.windowSize = size.size
+            }
         }
         .sheet(item: $shell.editor) { target in
             HabitEditorSheet(target: target, today: store.today)
@@ -148,14 +199,20 @@ struct RootView: View {
         .onChange(of: shell.pendingLog) { _, pending in
             openPendingLog(pending)
         }
+        .onChange(of: settings.onboardingDone) { _, done in
+            // SET-01: after Delete all data, the app is back in its first-launch state.
+            if !done { showOnboarding = true }
+        }
         .onAppear(perform: launch)
+        // Buttons, switches and the selected tab follow the accent colour (spec 2.4), in sheets too.
+        .tint(appearance.accent)
     }
 
     // MARK: + button
 
     /// Whether the + button shows: on Habits only (NAV-06).
     private var showsAdd: Bool {
-        shell.selection == .habits
+        shell.selection == .habits && shell.habitsPath.isEmpty
     }
 
     /// On iPhone the tab bar is at the bottom and shifts to make room. On iPad it is at the top,
@@ -247,11 +304,7 @@ struct RootView: View {
     private func screen(_ tab: AppTab) -> some View {
         switch tab {
         case .statistics:
-            PlaceholderScreen(
-                title: "Statistics",
-                systemImage: "chart.bar",
-                message: "Your streaks and heat maps arrive in M3."
-            )
+            StatisticsScreen()
         case .habits:
             HabitsScreen()
         case .settings:
@@ -288,7 +341,10 @@ struct RootView: View {
             shell.selection
         } set: { newValue in
             if newValue == shell.selection {
-                if newValue == .habits { shell.scrollToNowToken += 1 }
+                if newValue == .habits {
+                    if shell.habitsPath.isEmpty { shell.scrollToNowToken += 1 } else { shell.habitsPath = [] }
+                }
+                if newValue == .statistics { shell.statisticsPath = [] }
                 if newValue == .settings { shell.settingsPath = NavigationPath() }
             } else {
                 // NAV-01: the light selection haptic as the screen slides over.
@@ -298,9 +354,9 @@ struct RootView: View {
         }
     }
 
-    /// Whether the screen swipe is allowed: not while a sheet is open.
+    /// Whether the screen swipe is allowed: not while a sheet or Habit detail is open.
     private var swipeEnabled: Bool {
-        shell.editor == nil && logTarget == nil
+        shell.editor == nil && logTarget == nil && !shell.showsDetail && !shell.editingStatistics
     }
 
     /// Inside a Settings sub-page, a swipe that starts at the left edge is the standard back swipe,
@@ -316,7 +372,7 @@ struct RootView: View {
             leadingEdgeExclusion: screenSwipeEdgeExclusion,
             onBegan: { value in
                 // NAV-04: a swipe to the right that starts on a habit row belongs to the row.
-                if swipeEnabled && shell.selection == .habits {
+                if swipeEnabled && shell.selection == .habits && shell.period == .day {
                     _ = shell.swipeArbiter.begin(at: value.start, translation: value.translation)
                 }
             },
@@ -486,17 +542,16 @@ struct GreetingCapsule: View {
     }
 }
 
-/// A simple empty screen used until each tab is built.
-struct PlaceholderScreen: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-    let message: LocalizedStringKey
+/// The app window's full size, bars included.
+private struct WindowSize: Equatable {
+    let size: CGSize
 
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView(title, systemImage: systemImage, description: Text(message))
-                .navigationTitle(title)
-        }
+    init(_ geometry: GeometryProxy) {
+        let insets = geometry.safeAreaInsets
+        size = CGSize(
+            width: geometry.size.width + insets.leading + insets.trailing,
+            height: geometry.size.height + insets.top + insets.bottom
+        )
     }
 }
 

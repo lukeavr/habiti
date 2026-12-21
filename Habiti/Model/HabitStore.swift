@@ -45,7 +45,7 @@ struct Celebration: Identifiable, Equatable {
 
 /// Where a log came from (spec 9.1).
 enum LogSource: String {
-    case app, notification, widget, shortcut
+    case app, notification, widget, shortcut, `import`
 }
 
 /// Every change to habits and logs goes through here, so the app, notifications, and later
@@ -76,6 +76,62 @@ final class HabitStore {
     }
 
     var today: LocalDay { settings.today }
+
+    // MARK: Cached histories
+
+    /// Goes up by one after every change. Views that read a cached value also read this, so they
+    /// redraw when something changes.
+    private(set) var revision = 0
+    /// Turning stored logs into a history takes time with years of data, so each habit's history is
+    /// kept until the habit changes.
+    @ObservationIgnored private var cachedHistories: [UUID: HabitHistory] = [:]
+    @ObservationIgnored private var cachedOverviews: [LocalDay: DayOverview] = [:]
+    @ObservationIgnored private var cachedTracked: [TrackedHabit]?
+    @ObservationIgnored private var overviewsToday: LocalDay?
+
+    /// Forgets cached values: one habit's, or every habit's when `habit` is nil.
+    func invalidate(_ habit: Habit? = nil) {
+        if let habit { cachedHistories[habit.id] = nil } else { cachedHistories = [:] }
+        cachedOverviews = [:]
+        cachedTracked = nil
+        revision += 1
+    }
+
+    func history(of habit: Habit) -> HabitHistory {
+        _ = revision
+        if let cached = cachedHistories[habit.id] { return cached }
+        let history = habit.history
+        cachedHistories[habit.id] = history
+        return history
+    }
+
+    func histories(of habits: [Habit]) -> [UUID: HabitHistory] {
+        Dictionary(habits.map { ($0.id, history(of: $0)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Every habit, archived ones included, for the overviews and Statistics.
+    func trackedHabits() -> [TrackedHabit] {
+        _ = revision
+        if let cachedTracked { return cachedTracked }
+        let tracked = allHabits().map {
+            TrackedHabit(id: $0.id, sortOrder: $0.sortOrder, history: history(of: $0), isActive: $0.isActive, archivedOn: $0.archivedOn)
+        }
+        cachedTracked = tracked
+        return tracked
+    }
+
+    /// One day's score for the Week, Month and Year views (PRF-03, M3-01).
+    func overview(of day: LocalDay, today: LocalDay) -> DayOverview {
+        _ = revision
+        if overviewsToday != today {
+            overviewsToday = today
+            cachedOverviews = [:]
+        }
+        if let cached = cachedOverviews[day] { return cached }
+        let overview = Overviews.overview(of: day, today: today, habits: trackedHabits())
+        cachedOverviews[day] = overview
+        return overview
+    }
 
     // MARK: Habits
 
@@ -155,7 +211,12 @@ final class HabitStore {
         toast = UndoToast(message: String(localized: "\(habit.name) archived"), action: .unarchive(habit.id))
     }
 
+    /// Brings a habit back. The days it spent in Archived become a pause, so they neither grow nor
+    /// break its streaks.
     func unarchive(_ habit: Habit) {
+        if let archived = habit.archivedOn, archived < today {
+            addPause(kind: "archived", to: habit, from: archived, until: today.adding(days: -1))
+        }
         habit.archivedAt = nil
         habit.archivedReason = nil
         save()
@@ -182,38 +243,134 @@ final class HabitStore {
         if changed { save() }
     }
 
+    /// Restarts a habit that ended, from the edit sheet with a new start date (FP3). Its history and
+    /// best streaks stay: the time since it ended becomes a pause, and the new schedule applies from
+    /// the new start.
+    func restart(_ habit: Habit, from draft: HabitDraft) {
+        let oldStart = habit.startDay
+        var rules = habit.rules
+        let ended = rules.lastDay ?? today
+        // "Ends after N times" counts from the new start, so it is stored as the date that gives.
+        var end = draft.end
+        if case .afterOccurrences = end { end = draft.rules.lastDay.map { .onDate($0) } ?? .never }
+        if ended.adding(days: 1) < draft.start {
+            addPause(kind: "archived", to: habit, from: ended.adding(days: 1), until: draft.start.adding(days: -1))
+        }
+        apply(draft, to: habit)
+        habit.startDay = min(oldStart, draft.start.number)
+        habit.setEnd(end)
+        rules.apply(draft.version(effectiveFrom: draft.start), today: draft.start)
+        replaceVersions(of: habit, with: rules.versions)
+        habit.archivedAt = nil
+        habit.archivedReason = nil
+        save()
+    }
+
+    /// Saves a new order from Settings › Habits. Habits not in the list keep their place after it.
+    func reorder(_ ordered: [Habit]) {
+        let rest = allHabits().filter { habit in !ordered.contains { $0.id == habit.id } }
+        for (index, habit) in (ordered + rest).enumerated() where habit.sortOrder != index {
+            habit.sortOrder = index
+        }
+        save()
+    }
+
     // MARK: Pausing (spec 4.12)
+
+    private func addPause(kind: String, to habit: Habit?, from start: LocalDay, until end: LocalDay?) {
+        let pause = Pause()
+        pause.startDay = start.number
+        pause.endDay = end?.number
+        pause.kind = kind
+        context.insert(pause)
+        pause.habit = habit
+    }
+
+    /// Ends a pause so that today is due again. One that hasn't started, or started today, is removed.
+    private func end(_ pause: Pause) {
+        if pause.startDay >= today.number {
+            context.delete(pause)
+        } else {
+            pause.endDay = today.adding(days: -1).number
+        }
+    }
+
+    private func isUnfinished(_ pause: Pause) -> Bool {
+        (pause.endDay ?? Int.max) >= today.number
+    }
 
     /// Pauses a habit from `start` until `end` (inclusive), or until the user resumes it when
     /// `end` is nil (PAU-01). While paused it isn't due, has no reminders and its streaks neither
     /// grow nor break (PAU-02, OCC-01).
     func pause(_ habit: Habit, from start: LocalDay, until end: LocalDay?) {
-        // A new pause replaces any pause that hasn't finished yet.
-        for pause in habit.pauses ?? [] where (pause.endDay ?? Int.max) >= today.number {
-            if pause.startDay >= today.number {
-                context.delete(pause)
-            } else {
-                pause.endDay = today.adding(days: -1).number
-            }
+        // A new pause replaces any pause of the habit's own that hasn't finished yet.
+        for pause in habit.pauses ?? [] where pause.kind == "habit" && isUnfinished(pause) {
+            self.end(pause)
         }
-        let pause = Pause()
-        pause.startDay = start.number
-        pause.endDay = end?.number
-        pause.kind = "habit"
-        context.insert(pause)
-        pause.habit = habit
+        addPause(kind: "habit", to: habit, from: start, until: end)
         save()
     }
 
     /// Ends a pause now (PAU-03): the habit is due again from today.
     func resume(_ habit: Habit) {
-        for pause in habit.pauses ?? [] where (pause.endDay ?? Int.max) >= today.number {
-            if pause.startDay >= today.number {
-                context.delete(pause)
+        for pause in habit.pauses ?? [] where isUnfinished(pause) {
+            self.end(pause)
+        }
+        save()
+    }
+
+    // MARK: Holiday mode (spec 4.17, SET-02)
+
+    /// The holiday that is on or coming up, or nil. It has one record of its own with the dates, and
+    /// one pause for each habit that isn't kept going.
+    var holiday: Pause? {
+        _ = revision
+        let descriptor = FetchDescriptor<Pause>(predicate: #Predicate { $0.kind == "holiday" })
+        return ((try? context.fetch(descriptor)) ?? []).first { $0.habit == nil && isUnfinished($0) }
+    }
+
+    /// Whether a habit stays due during the current or coming holiday.
+    func keepsGoing(_ habit: Habit) -> Bool {
+        holidayPause(of: habit) == nil
+    }
+
+    private func holidayPause(of habit: Habit) -> Pause? {
+        (habit.pauses ?? []).first { $0.kind == "holiday" && isUnfinished($0) }
+    }
+
+    /// Turns Holiday mode on, or changes its dates or which habits keep going. A holiday that has
+    /// already started keeps its start.
+    func setHoliday(from start: LocalDay, until end: LocalDay, keepGoing: Set<UUID>) {
+        let current = holiday
+        let started = current.map { $0.startDay < today.number } ?? false
+        let first = started ? LocalDay(number: current!.startDay) : max(start, today)
+        let last = max(end, first, today)
+        if let current {
+            current.startDay = first.number
+            current.endDay = last.number
+        } else {
+            addPause(kind: "holiday", to: nil, from: first, until: last)
+        }
+        for habit in allHabits() where habit.isActive {
+            let pause = holidayPause(of: habit)
+            if keepGoing.contains(habit.id) {
+                if let pause { self.end(pause) }
+            } else if let pause {
+                if pause.startDay >= today.number { pause.startDay = max(first, today).number }
+                pause.endDay = last.number
             } else {
-                pause.endDay = today.adding(days: -1).number
+                addPause(kind: "holiday", to: habit, from: max(first, today), until: last)
             }
         }
+        save()
+    }
+
+    /// Ends the holiday now: every habit is due again from today.
+    func endHoliday() {
+        for habit in allHabits() {
+            if let pause = holidayPause(of: habit) { self.end(pause) }
+        }
+        if let holiday { self.end(holiday) }
         save()
     }
 
@@ -223,6 +380,10 @@ final class HabitStore {
     func perform(_ command: RowCommand, on habit: Habit, day: LocalDay, slot: WallClockTime?? = nil, source: LogSource = .app) {
         guard LoggingWindow.canLog(day, today: today) else {
             showOldDayMessage()
+            return
+        }
+        guard !habit.isImported(day) else {
+            showImportedDayMessage()
             return
         }
         let before = snapshot(habit, day: day)
@@ -241,7 +402,7 @@ final class HabitStore {
         case .openLog, .none:
             return
         }
-        save()
+        save(changed: habit)
         switch command {
         case .unmarkSlot, .undoCompletion:
             undone()
@@ -255,6 +416,10 @@ final class HabitStore {
     func saveLog(for habit: Habit, day: LocalDay, newTotal: Double?, done: Bool?, slot: WallClockTime?, note: String) {
         guard LoggingWindow.canLog(day, today: today) else {
             showOldDayMessage()
+            return
+        }
+        guard !habit.isImported(day) else {
+            showImportedDayMessage()
             return
         }
         let action = UUID()
@@ -290,7 +455,7 @@ final class HabitStore {
         if !noteSaved {
             addLog(to: habit, day: day, kind: .noteOnly, note: trimmedNote, action: action)
         }
-        save()
+        save(changed: habit)
 
         if undid {
             undone()
@@ -347,6 +512,10 @@ final class HabitStore {
             showOldDayMessage()
             return true
         }
+        guard !habit.isImported(day) else {
+            showImportedDayMessage()
+            return true
+        }
         let entries = habit.logs(on: day).filter { $0.kind != LogKind.noteOnly.rawValue }
         var candidates = entries
         if let slot, case .simple = habit.history.rules.version(on: day).tracking {
@@ -366,7 +535,7 @@ final class HabitStore {
                 log.amount = 0
             }
         }
-        save()
+        save(changed: habit)
         if toast?.action == .removeLogs(action) {
             toast = nil
         }
@@ -376,6 +545,11 @@ final class HabitStore {
 
     func showOldDayMessage() {
         toast = UndoToast(message: String(localized: "Days older than a week can't be changed."), action: .none)
+    }
+
+    /// IMP-20: days imported from Habitify are read-only.
+    func showImportedDayMessage() {
+        toast = UndoToast(message: String(localized: "Days imported from Habitify can't be changed."), action: .none)
     }
 
     private func addLog(
@@ -434,7 +608,7 @@ final class HabitStore {
     }
 
     private func snapshot(_ habit: Habit, day: LocalDay) -> Snapshot {
-        let history = habit.history
+        let history = self.history(of: habit)
         return Snapshot(
             history: history,
             state: history.displayState(on: day),
@@ -446,14 +620,14 @@ final class HabitStore {
     /// Whether every habit due today is complete (PRF-02). Quota habits don't count (PRF-05).
     func isPerfectDay(_ day: LocalDay) -> Bool {
         let habits = allHabits()
-        let histories = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.history) })
+        let histories = self.histories(of: habits)
         let plan = DayPlanner.plan(day: day, today: today, habits: habits.map { $0.planned(from: histories[$0.id]!) }, dayStart: settings.dayBoundary)
         return DayScore.isPerfect(plan.due.map { histories[$0]?.progress(on: day).openOutcome })
     }
 
     /// After a log: decides and plays the feedback, shows the toast, and records a milestone.
     private func completed(_ habit: Habit, day: LocalDay, slot: WallClockTime??, before: Snapshot, action: UUID, source: LogSource) {
-        let after = habit.history
+        let after = self.history(of: habit)
         let afterState = after.displayState(on: day)
         let afterStreaks = after.streaks(today: today)
         completionCount += 1
@@ -528,7 +702,7 @@ final class HabitStore {
             context.insert(record)
             record.habit = habit
         }
-        save()
+        save(changed: habit)
     }
 
     /// Finds milestones reached outside the app, such as from a notification's Done button, and
@@ -538,7 +712,7 @@ final class HabitStore {
     ///   milestones were tracked (the first M2 launch) and for test data.
     func checkMilestones(silently: Bool = false) {
         for habit in allHabits() where habit.isActive {
-            let history = habit.history
+            let history = self.history(of: habit)
             let streaks = history.streaks(today: today)
             guard let value = Milestones.highest(atMost: streaks.currentPerfect),
                   let start = streaks.currentPerfectStart,
@@ -557,7 +731,10 @@ final class HabitStore {
     }
 
     /// Saves, then lets reminders reschedule (NTF-02, EVE-02). Calls close together are merged.
-    func save() {
+    ///
+    /// - Parameter habit: The only habit that changed, or nil when several may have.
+    func save(changed habit: Habit? = nil) {
+        invalidate(habit)
         do {
             try context.save()
         } catch {
@@ -572,7 +749,7 @@ final class HabitStore {
     /// notification). Measured habits whose tap always completes log the amount still needed.
     func completeFromNotification(habitID: UUID, day: LocalDay, slot: WallClockTime?) {
         guard let habit = habit(id: habitID), LoggingWindow.canLog(day, today: today) else { return }
-        let history = habit.history
+        let history = self.history(of: habit)
         let version = history.rules.version(on: day)
         let progress = history.progress(on: day)
         switch version.tracking {
@@ -630,6 +807,40 @@ extension HabitStore {
         demoLog(meditate, day: today, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0))
         demoLog(stretch, day: today, kind: .slotDone, slot: WallClockTime(hour: 7, minute: 0))
         demoLog(water, day: today, kind: .amount, amount: 3)
+        settings.userName = "Alex"
+        settings.onboardingDone = true
+        save()
+        checkMilestones(silently: true)
+    }
+
+    /// A year and more of history, with streaks, misses, partial days and notes, for the screenshots of
+    /// the heat maps and Statistics.
+    func loadLongHistory() {
+        let today = self.today
+        let start = today.adding(days: -400)
+        var generator = SeededGenerator(seed: 7)
+        for (suggestion, rate) in [(HabitSuggestion.meditate, 0.92), (.read, 0.7), (.walk, 0.8), (.drinkWater, 0.6)] {
+            var draft = suggestion.draft(today: today)
+            draft.start = start
+            let habit = create(from: draft)
+            let measure = draft.trackingValue.measure
+            let slot = draft.hasTimes ? draft.times[0] : nil
+            for offset in 1...400 {
+                let day = today.adding(days: -offset)
+                // Saturdays go less well, so that there is a worst day.
+                let chance = day.weekday == .saturday ? rate - 0.35 : rate
+                let done = Double.random(in: 0..<1, using: &generator) < chance
+                if let measure {
+                    demoLog(habit, day: day, kind: .amount, amount: done ? measure.target : (offset % 3 == 0 ? measure.target / 2 : 1))
+                } else if done {
+                    demoLog(habit, day: day, kind: .slotDone, slot: slot)
+                }
+            }
+            if suggestion == .meditate {
+                addLog(to: habit, day: today.adding(days: -3), kind: .noteOnly, note: String(localized: "Felt calmer after 10 min."), action: UUID())
+                addLog(to: habit, day: today.adding(days: -7), kind: .noteOnly, note: String(localized: "Did it on the train."), action: UUID())
+            }
+        }
         settings.userName = "Alex"
         settings.onboardingDone = true
         save()
@@ -717,13 +928,15 @@ extension HabitStore {
         return await task.value
     }
 
-    /// Deletes every habit, for the feedback lab.
+    /// Deletes every habit with its history, every pause and every import record, for Delete all data
+    /// (SET-01) and the feedback lab.
     func deleteAllHabits() {
-        for habit in allHabits() {
-            context.delete(habit)
-        }
+        for habit in allHabits() { context.delete(habit) }
+        for pause in (try? context.fetch(FetchDescriptor<Pause>())) ?? [] { context.delete(pause) }
+        for batch in (try? context.fetch(FetchDescriptor<ImportBatch>())) ?? [] { context.delete(batch) }
+        celebrations = []
+        toast = nil
         save()
-        onChange()
     }
 }
 

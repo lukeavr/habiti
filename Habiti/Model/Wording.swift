@@ -50,9 +50,80 @@ enum Wording {
         Calendar.current.shortWeekdaySymbols[weekday.rawValue - 1]
     }
 
+    /// "M" for Monday, above and below calendars.
+    static func weekdayLetter(_ weekday: Weekday) -> String {
+        Calendar.current.veryShortStandaloneWeekdaySymbols[weekday.rawValue - 1]
+    }
+
+    /// "Tuesday, 3 of 4 habits done" (WK-02).
+    static func dayCallout(_ overview: DayOverview) -> String {
+        let weekday = weekdayName(overview.day.weekday)
+        guard overview.dueCount > 0 else { return String(localized: "\(weekday), nothing due") }
+        return String(localized: "\(weekday), \(overview.doneCount) of \(overview.dueCount) habits done")
+    }
+
+    /// "14 – 20 December", in the device's format (WK-01).
+    static func dayRange(_ days: ClosedRange<LocalDay>) -> String {
+        let formatter = DateIntervalFormatter()
+        formatter.dateTemplate = days.lowerBound.year == LocalDay(date: .now).year ? "dMMMM" : "dMMMMyyyy"
+        return formatter.string(from: days.lowerBound.date, to: days.upperBound.date)
+    }
+
+    /// "18 May to 20 Dec 2026".
+    static func longRange(_ first: LocalDay, _ last: LocalDay) -> String {
+        let style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        let start = first.year == last.year ? first.date.formatted(style) : first.date.formatted(style.year())
+        return String(localized: "\(start) to \(last.date.formatted(style.year()))")
+    }
+
+    /// "86%".
+    static func percent(_ value: Double) -> String {
+        value.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    /// "2 more weeks of data needed." (STA-04, M3-05).
+    static func weeksNeeded(_ count: Int) -> String {
+        String(localized: "\(count) more weeks of data needed.")
+    }
+
+    static func timeframe(_ timeframe: StatisticsTimeframe) -> String {
+        switch timeframe {
+        case .last7Days: return String(localized: "Last 7 days")
+        case .last30Days: return String(localized: "Last 30 days")
+        case .last90Days: return String(localized: "Last 90 days")
+        case .thisYear: return String(localized: "This year")
+        case .allTime: return String(localized: "All time")
+        case .custom(let from, let to): return longRange(min(from, to), max(from, to))
+        }
+    }
+
+    static func timeOfDay(_ time: TimeOfDay) -> String {
+        switch time {
+        case .morning: return String(localized: "Morning")
+        case .afternoon: return String(localized: "Afternoon")
+        case .evening: return String(localized: "Evening")
+        case .night: return String(localized: "Night")
+        }
+    }
+
+    /// The days a week of the month covers, for best and worst week.
+    static func weekOfMonth(_ week: Int) -> String {
+        switch week {
+        case 1: return String(localized: "1st to 7th")
+        case 2: return String(localized: "8th to 14th")
+        case 3: return String(localized: "15th to 21st")
+        case 4: return String(localized: "22nd to 28th")
+        default: return String(localized: "29th to 31st")
+        }
+    }
+
+    static func monthName(_ month: Int) -> String {
+        Calendar.current.standaloneMonthSymbols[month - 1]
+    }
+
     /// Weekdays in the order of the week start (DAY-05).
     static var orderedWeekdays: [Weekday] {
-        let first = Calendar.current.firstWeekday
+        let first = HabitCalendar.weekStart.rawValue
         return (0..<7).map { Weekday(rawValue: (first - 1 + $0) % 7 + 1)! }
     }
 

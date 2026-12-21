@@ -2,8 +2,8 @@ import Foundation
 import HabitiCore
 import Observation
 
-/// Settings kept on the device for now. In M4 the shared ones (name, logging defaults, chips and
-/// so on) move to iCloud's key-value store (FP7); their keys stay the same.
+/// Settings kept on the device for now. In M4 the shared ones (name, logging defaults, chips,
+/// Statistics layout and so on) move to iCloud's key-value store (FP7); their keys stay the same.
 @MainActor
 @Observable
 final class AppSettings {
@@ -15,7 +15,16 @@ final class AppSettings {
         onboardingDone = defaults.bool(forKey: Keys.onboardingDone)
         tapDefault = defaults.string(forKey: Keys.tapDefault).flatMap(TapBehaviour.init(rawValue:)) ?? .smart
         swipeDefault = defaults.string(forKey: Keys.swipeDefault).flatMap(SwipeBehaviour.init(rawValue:)) ?? .complete
-        dayBoundaryMinutes = defaults.integer(forKey: Keys.dayBoundary)
+        if let data = defaults.data(forKey: Keys.dayBoundaries),
+           let stored = try? JSONDecoder().decode(DayBoundaryHistory.self, from: data) {
+            boundaries = stored
+        } else {
+            boundaries = DayBoundaryHistory()
+        }
+        weekStart = (defaults.object(forKey: Keys.weekStart) as? Int).flatMap(Weekday.init(rawValue:))
+        timeframe = Self.decode(StatisticsTimeframe.self, defaults.data(forKey: Keys.timeframe)) ?? .last30Days
+        summaryCards = Self.decode(CardLayout.self, defaults.data(forKey: Keys.summaryCards)) ?? CardLayout()
+        habitCards = Self.decode(CardLayout.self, defaults.data(forKey: Keys.habitCards)) ?? CardLayout()
         if let data = defaults.data(forKey: Keys.chips),
            let stored = try? JSONDecoder().decode([String: [Double]].self, from: data) {
             chipsByUnit = stored
@@ -35,6 +44,11 @@ final class AppSettings {
             deviceID = UUID().uuidString
             defaults.set(deviceID, forKey: Keys.deviceID)
         }
+        HabitCalendar.setWeekStart(weekStart)
+    }
+
+    private static func decode<Value: Decodable>(_ type: Value.Type, _ data: Data?) -> Value? {
+        data.flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
 
     private enum Keys {
@@ -42,7 +56,11 @@ final class AppSettings {
         static let onboardingDone = "onboarding.done"
         static let tapDefault = "logging.tap"
         static let swipeDefault = "logging.swipe"
-        static let dayBoundary = "calendar.dayBoundaryMinutes"
+        static let dayBoundaries = "calendar.dayBoundaries"
+        static let weekStart = "calendar.weekStart"
+        static let timeframe = "statistics.timeframe"
+        static let summaryCards = "statistics.summaryCards"
+        static let habitCards = "statistics.habitCards"
         static let chips = "logging.chips"
         static let deviceID = "device.id"
         static let haptics = "feedback.haptics"
@@ -97,7 +115,7 @@ final class AppSettings {
         didSet { defaults.set(onboardingDone, forKey: Keys.onboardingDone) }
     }
 
-    /// The app default for taps (Settings › Logging arrives in M3).
+    /// The app default for taps (Settings › Logging).
     var tapDefault: TapBehaviour {
         didSet { defaults.set(tapDefault.rawValue, forKey: Keys.tapDefault) }
     }
@@ -106,9 +124,44 @@ final class AppSettings {
         didSet { defaults.set(swipeDefault.rawValue, forKey: Keys.swipeDefault) }
     }
 
-    /// When a day ends, in minutes after midnight (Settings › Calendar arrives in M3).
-    var dayBoundaryMinutes: Int {
-        didSet { defaults.set(dayBoundaryMinutes, forKey: Keys.dayBoundary) }
+    // MARK: Calendar (spec 4.17)
+
+    /// When days end, with every change (DAY-01, DAY-02).
+    private(set) var boundaries: DayBoundaryHistory {
+        didSet { defaults.set(try? JSONEncoder().encode(boundaries), forKey: Keys.dayBoundaries) }
+    }
+
+    /// When a day ends, as chosen in Settings. A change applies from the next day onwards.
+    var chosenDayEnd: WallClockTime {
+        get { boundaries.boundary(startingDay: .distantFuture) }
+        set { boundaries.change(to: newValue, today: today) }
+    }
+
+    /// The time that starts `day`.
+    func dayStart(of day: LocalDay) -> WallClockTime {
+        boundaries.boundary(startingDay: day)
+    }
+
+    /// The first day of the week, or nil to follow the device's region (DAY-05).
+    var weekStart: Weekday? {
+        didSet {
+            defaults.set(weekStart?.rawValue, forKey: Keys.weekStart)
+            HabitCalendar.setWeekStart(weekStart)
+        }
+    }
+
+    // MARK: Statistics (STA-01, SED-03)
+
+    var timeframe: StatisticsTimeframe {
+        didSet { defaults.set(try? JSONEncoder().encode(timeframe), forKey: Keys.timeframe) }
+    }
+
+    var summaryCards: CardLayout {
+        didSet { defaults.set(try? JSONEncoder().encode(summaryCards), forKey: Keys.summaryCards) }
+    }
+
+    var habitCards: CardLayout {
+        didSet { defaults.set(try? JSONEncoder().encode(habitCards), forKey: Keys.habitCards) }
     }
 
     /// Quick-add chips per unit, shared by every habit measured in that unit (LOG-03).
@@ -123,13 +176,12 @@ final class AppSettings {
     /// Identifies this device in the log (spec 9.1).
     let deviceID: String
 
-    var dayBoundary: WallClockTime {
-        WallClockTime(minutes: dayBoundaryMinutes) ?? .midnight
-    }
+    /// The time that started today.
+    var dayBoundary: WallClockTime { dayStart(of: today) }
 
     /// The clock for the device's current time zone and the day boundary (DAY-01, DAY-03).
     var clock: DayClock {
-        DayClock(timeZone: .current, boundaries: DayBoundaryHistory(initial: dayBoundary))
+        DayClock(timeZone: .current, boundaries: boundaries)
     }
 
     /// Today, as defined by the day boundary.
@@ -160,13 +212,19 @@ final class AppSettings {
         unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    /// Clears everything, for UI tests.
+    /// Every unit that has its own chips, for Settings › Logging.
+    var unitsWithChips: [String] { chipsByUnit.keys.sorted() }
+
+    /// Back to the first-launch settings, for Delete all data (SET-01).
     func reset() {
         userName = ""
-        onboardingDone = false
+        boundaries = DayBoundaryHistory()
+        weekStart = nil
+        timeframe = .last30Days
+        summaryCards = CardLayout()
+        habitCards = CardLayout()
         tapDefault = .smart
         swipeDefault = .complete
-        dayBoundaryMinutes = 0
         chipsByUnit = [:]
         hapticsOn = true
         soundsOn = true
@@ -174,6 +232,8 @@ final class AppSettings {
         eveningSummaryOn = true
         eveningSummaryMinutes = 20 * 60
         snoozeOptions = Set(ReminderPlanner.Snooze.allCases)
+        // Last, because it brings onboarding back.
+        onboardingDone = false
     }
 }
 

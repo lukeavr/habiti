@@ -7,7 +7,7 @@ struct ScheduleEditor: View {
     @Binding var draft: HabitDraft
 
     var body: some View {
-        Form {
+        HabitiForm {
             ScheduleSummarySection(draft: draft)
 
             Section("Presets") {
@@ -85,7 +85,7 @@ struct ScheduleEditor: View {
                 Spacer()
                 if draft.preset == preset {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.habitiAccent)
                         .fontWeight(.semibold)
                 }
             }
@@ -104,7 +104,7 @@ struct ScheduleEditor: View {
                 Spacer()
                 if draft.preset == preset {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.habitiAccent)
                         .fontWeight(.semibold)
                 }
             }
@@ -153,7 +153,7 @@ struct AfterCompletionEditor: View {
     @Binding var draft: HabitDraft
 
     var body: some View {
-        Form {
+        HabitiForm {
             ScheduleSummarySection(draft: draft)
             Section {
                 Stepper(value: $draft.afterCount, in: 1...99) {
@@ -178,7 +178,7 @@ struct PatternGridEditor: View {
     @Binding var draft: HabitDraft
 
     var body: some View {
-        Form {
+        HabitiForm {
             ScheduleSummarySection(draft: draft)
             Section {
                 Stepper(value: $draft.patternLength, in: 2...28) {
@@ -196,7 +196,7 @@ struct PatternGridEditor: View {
                             Text("\(day)")
                                 .font(.body.weight(.semibold).monospacedDigit())
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(on ? Color.accentColor : Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+                                .background(on ? Color.habitiAccent : Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
                                 .foregroundStyle(on ? Color.white : Color.primary)
                         }
                         .buttonStyle(.plain)
@@ -222,7 +222,7 @@ struct CustomScheduleEditor: View {
     @Binding var draft: HabitDraft
 
     var body: some View {
-        Form {
+        HabitiForm {
             ScheduleSummarySection(draft: draft)
 
             if draft.custom.targetMode == .fixedDays {
@@ -336,7 +336,7 @@ struct WeekdayPicker: View {
                     Text(Wording.shortWeekdayName(weekday).prefix(2))
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Color.accentColor : Color(.tertiarySystemFill), in: .circle)
+                        .background(on ? Color.habitiAccent : Color(.tertiarySystemFill), in: .circle)
                         .foregroundStyle(on ? Color.white : Color.primary)
                 }
                 .buttonStyle(.plain)
@@ -363,7 +363,7 @@ struct PreviewStrip: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Circle()
-                        .fill(due ? Color.accentColor : Color(.tertiarySystemFill))
+                        .fill(due ? Color.habitiAccent : Color(.tertiarySystemFill))
                         .frame(width: 14, height: 14)
                     Text("\(day.day)")
                         .font(.caption2.monospacedDigit())

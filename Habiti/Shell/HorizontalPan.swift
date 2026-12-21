@@ -134,8 +134,9 @@ final class SwipeArbiter {
     }
 
     func unregister(_ id: String) {
+        // The frame stays: a row that comes back in the same place doesn't report it again. Frames are
+        // only used for rows that are registered.
         rows[id] = nil
-        frames[id] = nil
         if activeRow == id { activeRow = nil }
     }
 

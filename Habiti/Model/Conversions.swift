@@ -1,5 +1,6 @@
 import Foundation
 import HabitiCore
+import Synchronization
 
 // Converts between the stored SwiftData records and HabitiCore's value types, which hold the rules.
 
@@ -110,7 +111,8 @@ extension CompletionLog {
             amount: amount,
             note: note,
             loggedAt: loggedAt,
-            actionID: actionID
+            actionID: actionID,
+            importedStatus: importedStatus.flatMap(ImportedStatus.init(rawValue:))
         )
     }
 }
@@ -173,10 +175,11 @@ extension Habit {
         }
     }
 
-    /// A pause that hasn't ended yet: in force today, or starting later.
+    /// A pause that Resume would end: the habit's own pause, in force today or starting later, or a
+    /// holiday once it has started.
     func currentOrFuturePause(today: LocalDay) -> Pause? {
         (pauses ?? [])
-            .filter { ($0.endDay ?? Int.max) >= today.number }
+            .filter { ($0.endDay ?? Int.max) >= today.number && ($0.kind == "habit" || $0.startDay <= today.number) }
             .min { $0.startDay < $1.startDay }
     }
 
@@ -186,14 +189,18 @@ extension Habit {
 
     var isActive: Bool { archivedAt == nil }
 
+    /// The day the habit was archived. It still counts for the days before it (STA-05).
+    var archivedOn: LocalDay? { archivedAt.map { LocalDay(date: $0) } }
+
     /// The planner's view of the habit. Built from the history, so "after last completion"
     /// habits know their completed days.
-    var planned: PlannedHabit {
-        PlannedHabit(id: id, sortOrder: sortOrder, rules: history.rules, isActive: isActive)
+    func planned(from history: HabitHistory) -> PlannedHabit {
+        PlannedHabit(id: id, sortOrder: sortOrder, rules: history.rules, isActive: isActive, archivedOn: archivedOn)
     }
 
-    func planned(from history: HabitHistory) -> PlannedHabit {
-        PlannedHabit(id: id, sortOrder: sortOrder, rules: history.rules, isActive: isActive)
+    /// Whether `day` came from Habitify. Imported days are read-only (IMP-20).
+    func isImported(_ day: LocalDay) -> Bool {
+        logs(on: day).contains { $0.kind == LogKind.imported.rawValue }
     }
 
     var tapBehaviour: TapBehaviour? {
@@ -209,10 +216,17 @@ extension Habit {
     }
 }
 
-/// Calendar settings that the habit rules need. Settings › Calendar arrives in M3; until then the
-/// week starts as the device's region says (DAY-05).
+/// The first day of the week, which the habit rules need (DAY-05). `AppSettings` keeps it up to date
+/// with Settings › Calendar.
 enum HabitCalendar {
+    private static let chosen = Mutex<Weekday?>(nil)
+
+    /// Sets the day chosen in Settings, or nil to follow the device's region.
+    static func setWeekStart(_ weekday: Weekday?) {
+        chosen.withLock { $0 = weekday }
+    }
+
     static var weekStart: Weekday {
-        WeekStart.region(.current).firstWeekday
+        chosen.withLock { $0 } ?? WeekStart.region(.current).firstWeekday
     }
 }

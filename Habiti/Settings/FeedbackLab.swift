@@ -12,7 +12,7 @@ struct FeedbackLab: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        Form {
+        HabitiForm {
             ForEach(SoundStyle.allCases) { style in
                 Section(style.title) {
                     ForEach(FeedbackMoment.allCases, id: \.self) { moment in
@@ -85,6 +85,7 @@ struct FeedbackLab: View {
         loading = true
         message = String(localized: "Loading…")
         let count = await HabitStore.loadTestData(container: AppEnvironment.shared.container, today: store.today, deviceID: settings.deviceID)
+        store.invalidate()
         // Milestones in the generated history aren't celebrated.
         store.checkMilestones(silently: true)
         store.onChange()

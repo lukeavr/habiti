@@ -1,0 +1,453 @@
+import CoreImage
+import HabitiCore
+import ImageIO
+import Observation
+import SwiftUI
+import UIKit
+
+/// Light, Dark or System (spec 4.17, Appearance).
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case light, dark, system
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .light: return String(localized: "Light")
+        case .dark: return String(localized: "Dark")
+        case .system: return String(localized: "System")
+        }
+    }
+
+    var style: UIUserInterfaceStyle {
+        switch self {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return .unspecified
+        }
+    }
+}
+
+extension AccentPreset {
+    var title: String {
+        switch self {
+        case .teal: return String(localized: "Teal")
+        case .blue: return String(localized: "Blue")
+        case .indigo: return String(localized: "Indigo")
+        case .purple: return String(localized: "Purple")
+        case .pink: return String(localized: "Pink")
+        case .orange: return String(localized: "Orange")
+        case .green: return String(localized: "Green")
+        case .graphite: return String(localized: "Graphite")
+        }
+    }
+
+    /// Apple's system colours, with their own Light and Dark versions (spec 2.4). Teal is Habiti's.
+    var uiColor: UIColor {
+        switch self {
+        case .teal: return UIColor(named: "AccentColor") ?? .systemTeal
+        case .blue: return .systemBlue
+        case .indigo: return .systemIndigo
+        case .purple: return .systemPurple
+        case .pink: return .systemPink
+        case .orange: return .systemOrange
+        case .green: return .systemGreen
+        case .graphite: return .systemGray
+        }
+    }
+
+    var color: Color { Color(uiColor: uiColor) }
+
+    /// The alternate app icon for the colour, or nil for teal, the main icon (spec 12.4).
+    var iconName: String? {
+        self == .teal ? nil : "AppIcon-" + rawValue.capitalized
+    }
+}
+
+extension RGBColor {
+    var uiColor: UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
+}
+
+/// How Habiti looks: Light or Dark, the accent colour and the background (spec 4.17 and 4.18).
+///
+/// The mode and preset accent sync from M4. The wallpaper and the accent matched to it belong to this
+/// device, because each device has its own wallpaper (BG-07, MBG-04).
+@MainActor
+@Observable
+final class Appearance {
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let directory: URL
+
+    private enum Keys {
+        static let mode = "appearance.mode"
+        static let accent = "appearance.accent"
+        static let wallpaper = "appearance.wallpaper"
+        static let frost = "appearance.frost"
+        static let matches = "appearance.matchBackground"
+        static let background = "appearance.backgroundDetails"
+    }
+
+    /// What was worked out from the background image when it was saved.
+    private struct Details: Codable {
+        var updatedAt: Date
+        var matched: MatchedAccent?
+        var plan: FrostPlan
+    }
+
+    init(defaults: UserDefaults, directory: URL = Appearance.defaultDirectory) {
+        self.defaults = defaults
+        self.directory = directory
+        mode = defaults.string(forKey: Keys.mode).flatMap(AppearanceMode.init(rawValue:)) ?? .system
+        preset = defaults.string(forKey: Keys.accent).flatMap(AccentPreset.init(rawValue:)) ?? .teal
+        usesWallpaper = defaults.bool(forKey: Keys.wallpaper)
+        frost = defaults.string(forKey: Keys.frost).flatMap(FrostLevel.init(rawValue:)) ?? .standard
+        matchesBackground = defaults.bool(forKey: Keys.matches)
+        reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        if let data = defaults.data(forKey: Keys.background), let stored = try? JSONDecoder().decode(Details.self, from: data) {
+            details = stored
+        }
+        image = UIImage(contentsOfFile: imageURL.path)
+        frosted = UIImage(contentsOfFile: frostedURL.path)
+        NotificationCenter.default.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+            }
+        }
+    }
+
+    // MARK: Mode
+
+    var mode: AppearanceMode {
+        didSet {
+            defaults.set(mode.rawValue, forKey: Keys.mode)
+            applyMode()
+        }
+    }
+
+    /// Sets Light or Dark on the app's windows, so sheets change with everything else.
+    func applyMode() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = mode.style }
+        }
+    }
+
+    // MARK: Accent colour (spec 2.4, 4.18.1)
+
+    /// The last preset chosen. The app icon follows it.
+    private(set) var preset: AccentPreset
+
+    /// The ninth choice, Match background. Only offered with a wallpaper (MBG-01).
+    private(set) var matchesBackground: Bool {
+        didSet { defaults.set(matchesBackground, forKey: Keys.matches) }
+    }
+
+    /// Picks a preset, and changes the app icon to match (M3-07).
+    func choose(_ preset: AccentPreset) {
+        matchesBackground = false
+        self.preset = preset
+        defaults.set(preset.rawValue, forKey: Keys.accent)
+        setIcon(preset)
+    }
+
+    func chooseMatchBackground() {
+        guard usesWallpaper else { return }
+        matchesBackground = true
+    }
+
+    /// The colour of rings, fills, heat maps, the + button and the selected tab.
+    var accent: Color { Color(uiColor: accentUIColor) }
+
+    var accentUIColor: UIColor {
+        guard matchesBackground && usesWallpaper else { return preset.uiColor }
+        return matchedUIColor
+    }
+
+    /// The colour matched to the current image. An almost grey image gives Graphite.
+    var matchedUIColor: UIColor {
+        guard let matched = details?.matched else { return AccentPreset.graphite.uiColor }
+        let light = matched.light.uiColor, dark = matched.dark.uiColor
+        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+
+    /// The bundled icon closest in hue to the matched colour (MBG-05).
+    var nearestPreset: AccentPreset {
+        details?.matched.map { AccentPreset.nearest(to: $0.light) } ?? .graphite
+    }
+
+    /// Use nearest icon colour: changes the icon once, without changing the accent.
+    func useNearestIcon() {
+        setIcon(nearestPreset)
+    }
+
+    private func setIcon(_ preset: AccentPreset) {
+        let application = UIApplication.shared
+        guard application.supportsAlternateIcons, application.alternateIconName != preset.iconName else { return }
+        // iOS shows its own notice each time (design section 2.5).
+        application.setAlternateIconName(preset.iconName) { _ in }
+    }
+
+    // MARK: Background (spec 4.18)
+
+    private(set) var usesWallpaper: Bool {
+        didSet { defaults.set(usesWallpaper, forKey: Keys.wallpaper) }
+    }
+
+    private(set) var frost: FrostLevel {
+        didSet { defaults.set(frost.rawValue, forKey: Keys.frost) }
+    }
+
+    private var details: Details? {
+        didSet { defaults.set(details.flatMap { try? JSONEncoder().encode($0) }, forKey: Keys.background) }
+    }
+
+    /// The chosen image, and the blurred copy that is drawn behind every screen.
+    private(set) var image: UIImage?
+    private(set) var frosted: UIImage?
+    private(set) var reduceTransparency: Bool
+    /// The size of the app's window, so the wallpaper stays still while screens slide over it.
+    var windowSize: CGSize = .zero
+
+    var updatedAt: Date? { image == nil ? nil : details?.updatedAt }
+
+    /// Whether the frosted wallpaper is drawn. With Reduce Transparency on, or before an image is
+    /// chosen, the plain background is used (M3-14).
+    var showsWallpaper: Bool { usesWallpaper && !reduceTransparency && frosted != nil }
+
+    var tint: (light: Double, dark: Double) {
+        (details?.plan.lightTint ?? 0.4, details?.plan.darkTint ?? 0.4)
+    }
+
+    static var defaultDirectory: URL {
+        URL.applicationSupportDirectory.appending(path: "Background", directoryHint: .isDirectory)
+    }
+
+    private var imageURL: URL { directory.appending(path: "image.jpg") }
+    private var frostedURL: URL { directory.appending(path: "frosted.jpg") }
+
+    func useWallpaper(_ on: Bool) {
+        guard on != usesWallpaper else { return }
+        usesWallpaper = on
+        if !on {
+            // Turning the option off deletes the image (BG-07), and the accent goes back to the last
+            // preset (MBG-01).
+            matchesBackground = false
+            removeImage()
+        }
+    }
+
+    /// Saves a new background: scales it to the screen, frosts it and matches the accent. The change
+    /// fades in over 0.3 seconds (MBG-02).
+    func setBackground(_ data: Data) async throws {
+        let level = frost
+        let longest = max(windowSize.width, windowSize.height, 900) * (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.scale }.max() ?? 3)
+        let prepared = try await Task.detached(priority: .userInitiated) {
+            try BackgroundImage.prepare(data, longestSide: longest, level: level)
+        }.value
+        try save(prepared, updatedAt: .now)
+    }
+
+    /// Changes how strongly the image is frosted.
+    func setFrost(_ level: FrostLevel) async throws {
+        frost = level
+        guard let data = try? Data(contentsOf: imageURL), let updatedAt else { return }
+        let prepared = try await Task.detached(priority: .userInitiated) {
+            try BackgroundImage.prepare(data, longestSide: nil, level: level)
+        }.value
+        // A newer choice may have been made while this one was being prepared.
+        guard frost == level else { return }
+        try save(prepared, updatedAt: updatedAt)
+    }
+
+    private func save(_ prepared: BackgroundImage, updatedAt: Date) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepared.image.write(to: imageURL, options: .atomic)
+        try prepared.frosted.write(to: frostedURL, options: .atomic)
+        withAnimation(.easeInOut(duration: 0.3)) {
+            image = UIImage(data: prepared.image)
+            frosted = UIImage(data: prepared.frosted)
+            details = Details(updatedAt: updatedAt, matched: prepared.matched, plan: prepared.plan)
+        }
+    }
+
+    private func removeImage() {
+        try? FileManager.default.removeItem(at: directory)
+        image = nil
+        frosted = nil
+        details = nil
+    }
+
+    /// Back to the first-launch look, for Delete all data (SET-01) and UI tests.
+    func reset() {
+        useWallpaper(false)
+        removeImage()
+        matchesBackground = false
+        frost = .standard
+        mode = .system
+        choose(.teal)
+    }
+}
+
+/// A background image ready to use: scaled, frosted, and with its colours measured.
+struct BackgroundImage: Sendable {
+    let image: Data
+    let frosted: Data
+    let matched: MatchedAccent?
+    let plan: FrostPlan
+
+    enum PrepareError: Error {
+        case unreadable
+    }
+
+    /// - Parameter longestSide: The most pixels to keep along the longer side, or nil to keep the
+    ///   image as it is.
+    static func prepare(_ data: Data, longestSide: CGFloat?, level: FrostLevel) throws -> BackgroundImage {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw PrepareError.unreadable }
+        func scaled(_ side: CGFloat) -> CGImage? {
+            CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: side,
+            ] as CFDictionary)
+        }
+        // The blur hides all detail, so a small copy is enough for the frosted version.
+        guard let small = scaled(480) else { throw PrepareError.unreadable }
+
+        let kept: Data
+        if let longestSide {
+            guard let full = scaled(longestSide), let jpeg = UIImage(cgImage: full).jpegData(compressionQuality: 0.85) else { throw PrepareError.unreadable }
+            kept = jpeg
+        } else {
+            kept = data
+        }
+
+        let input = CIImage(cgImage: small)
+        let radius = CGFloat(min(small.width, small.height)) * level.blurShare
+        let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: input.extent)
+        guard let output = CIContext().createCGImage(blurred, from: input.extent),
+              let frosted = UIImage(cgImage: output).jpegData(compressionQuality: 0.9),
+              let pixels = Self.pixels(of: small) else { throw PrepareError.unreadable }
+
+        let plan = FrostPlan(pixels: pixels, width: sampleSide, level: level)
+        return BackgroundImage(image: kept, frosted: frosted, matched: AccentMatcher.accent(pixels: pixels, frost: plan), plan: plan)
+    }
+
+    private static let sampleSide = 64
+
+    /// The image shrunk to 64 × 64 pixels (spec 4.18.1).
+    private static func pixels(of image: CGImage) -> [RGBColor]? {
+        let side = sampleSide
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(
+                      data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        return stride(from: 0, to: bytes.count, by: 4).map {
+            RGBColor(red: Double(bytes[$0]) / 255, green: Double(bytes[$0 + 1]) / 255, blue: Double(bytes[$0 + 2]) / 255)
+        }
+    }
+}
+
+// MARK: - Colours and backgrounds for views
+
+extension Color {
+    /// The app's accent colour. Views that read it redraw when it changes.
+    @MainActor static var habitiAccent: Color { AppEnvironment.shared.appearance.accent }
+
+    /// The background of rows and cards: solid as in iOS's grouped lists, or a frosted card over the
+    /// wallpaper (spec 4.18).
+    @MainActor static var habitiCard: Color {
+        guard AppEnvironment.shared.appearance.showsWallpaper else { return Color(.secondarySystemGroupedBackground) }
+        let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(FrostPlan.cardOpacity)
+        let light = UIColor.white.withAlphaComponent(FrostPlan.cardOpacity)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    /// Secondary text that sits straight on the background. Over the wallpaper it is stronger than
+    /// iOS's grey, so it stays readable (spec 4.18).
+    @MainActor static var habitiSecondary: Color {
+        AppEnvironment.shared.appearance.showsWallpaper ? .primary.opacity(FrostPlan.secondaryOpacity) : .secondary
+    }
+}
+
+/// The frosted wallpaper. It stays still on the screen while pages slide and sheets move over it.
+private struct FrostedWallpaper: View {
+    /// Pages with grouped lists get a little more tint, because iOS draws their headings in grey.
+    let list: Bool
+
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let size = appearance.windowSize
+        let base = colorScheme == .dark ? appearance.tint.dark : appearance.tint.light
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                if let image = appearance.frosted {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .overlay(colorScheme == .dark ? Color.black.opacity(base) : Color.white.opacity(base))
+                        .overlay(colorScheme == .dark ? Color.black.opacity(list ? 0.25 : 0) : Color.white.opacity(list ? 0.35 : 0))
+                        .visualEffect { content, proxy in
+                            let origin = proxy.frame(in: .global).origin
+                            return content.offset(x: -origin.x, y: -origin.y)
+                        }
+                }
+            }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
+private struct HabitiBackground: ViewModifier {
+    let list: Bool
+    let grouped: Bool
+    @Environment(Appearance.self) private var appearance
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(appearance.showsWallpaper ? .hidden : .automatic)
+            .background {
+                if appearance.showsWallpaper {
+                    FrostedWallpaper(list: list).ignoresSafeArea()
+                } else if grouped {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                }
+            }
+    }
+}
+
+extension View {
+    /// Draws the frosted wallpaper behind a screen when it is switched on (spec 4.18).
+    ///
+    /// - Parameters:
+    ///   - list: Adds a little more tint, for pages with grouped lists and their grey headings.
+    ///   - grouped: Uses iOS's grey grouped background when there is no wallpaper, so that white cards
+    ///     stand out.
+    func habitiBackground(list: Bool = false, grouped: Bool = false) -> some View {
+        modifier(HabitiBackground(list: list, grouped: grouped))
+    }
+}
+
+/// A grouped form or list whose rows become frosted cards over the wallpaper. Used for every Settings
+/// page and sheet.
+struct HabitiForm<Content: View>: View {
+    @Environment(Appearance.self) private var appearance
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form {
+            Group { content }
+                .listRowBackground(appearance.showsWallpaper ? Color.habitiCard : nil)
+        }
+        .habitiBackground(list: true)
+    }
+}

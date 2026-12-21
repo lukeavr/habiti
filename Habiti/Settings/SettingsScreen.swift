@@ -1,12 +1,21 @@
 import HabitiCore
-import UIKit
+import SwiftData
 import SwiftUI
+import UIKit
 
-/// The Settings sub-pages built so far. The rest (Profile, Habits, Holiday mode, Logging, Calendar,
-/// Appearance, iCloud sync and Data) arrive in M3 and M4.
+/// The Settings sub-pages (spec 4.17).
 enum SettingsPage: Hashable {
+    case profile
+    case habits
+    case holiday
+    case logging
     case notifications
+    case calendar
+    case appearance
+    case background
     case haptics
+    case sync
+    case data
     case about
     case feedbackLab
 }
@@ -18,54 +27,64 @@ enum SettingsPage: Hashable {
 struct SettingsScreen: View {
     @Environment(ShellState.self) private var shell
     @Environment(AppSettings.self) private var settings
+    @Environment(HabitStore.self) private var store
+    @Environment(Appearance.self) private var appearance
     @Environment(ReminderScheduler.self) private var reminders
+    @Query private var habits: [Habit]
 
     var body: some View {
         @Bindable var shell = shell
         NavigationStack(path: $shell.settingsPath) {
-            List {
+            HabitiForm {
                 Section {
-                    NavigationLink(value: SettingsPage.notifications) {
-                        LabeledContent {
-                            Text(reminders.permission == .allowed ? String(localized: "On") : String(localized: "Off"))
-                        } label: {
-                            Label("Notifications", systemImage: "bell.badge.fill")
-                        }
-                    }
-                    .accessibilityIdentifier("settings.notifications")
-                    NavigationLink(value: SettingsPage.haptics) {
-                        LabeledContent {
-                            Text(settings.soundStyle.title)
-                        } label: {
-                            Label("Haptics and sound", systemImage: "speaker.wave.2.fill")
-                        }
-                    }
-                    .accessibilityIdentifier("settings.haptics")
-                } footer: {
-                    Text("Profile, habits, Holiday mode, logging, calendar and appearance arrive in M3.")
+                    row(.profile, "Profile", icon: "person.fill", value: settings.userName, id: "profile")
+                    row(.habits, "Habits", icon: "checklist", value: habits.filter(\.isActive).count.formatted(), id: "habits")
+                    row(.holiday, "Holiday mode", icon: "beach.umbrella.fill", value: store.holiday == nil ? String(localized: "Off") : String(localized: "On"), id: "holiday")
                 }
                 Section {
-                    NavigationLink(value: SettingsPage.about) {
-                        LabeledContent {
-                            Text(BuildInfo.version)
-                        } label: {
-                            Label("About", systemImage: "info.circle.fill")
-                        }
-                    }
-                    .accessibilityIdentifier("settings.about")
+                    row(.logging, "Logging", icon: "hand.tap.fill", id: "logging")
+                    row(.notifications, "Notifications", icon: "bell.badge.fill", value: reminders.permission == .allowed ? String(localized: "On") : String(localized: "Off"), id: "notifications")
+                    row(.calendar, "Calendar", icon: "calendar", id: "calendar")
+                    row(.appearance, "Appearance", icon: "paintpalette.fill", value: appearance.matchesBackground ? String(localized: "Match background") : appearance.preset.title, id: "appearance")
+                    row(.haptics, "Haptics and sound", icon: "speaker.wave.2.fill", value: settings.soundStyle.title, id: "haptics")
+                }
+                Section {
+                    row(.sync, "iCloud sync", icon: "icloud.fill", value: String(localized: "Off"), id: "sync")
+                    row(.data, "Data", icon: "externaldrive.fill", id: "data")
+                    row(.about, "About", icon: "info.circle.fill", value: BuildInfo.version, id: "about")
                 }
             }
             .navigationTitle("Settings")
             .background(EdgeOnlyBackSwipe())
             .navigationDestination(for: SettingsPage.self) { page in
                 switch page {
+                case .profile: ProfilePage()
+                case .habits: HabitsSettingsPage()
+                case .holiday: HolidayPage()
+                case .logging: LoggingPage()
                 case .notifications: NotificationSettingsPage()
+                case .calendar: CalendarPage()
+                case .appearance: AppearancePage()
+                case .background: BackgroundPage()
                 case .haptics: HapticsSettingsPage()
+                case .sync: SyncPage()
+                case .data: DataPage()
                 case .about: AboutPage()
                 case .feedbackLab: FeedbackLab()
                 }
             }
         }
+    }
+
+    private func row(_ page: SettingsPage, _ title: LocalizedStringKey, icon: String, value: String = "", id: String) -> some View {
+        NavigationLink(value: page) {
+            LabeledContent {
+                Text(value).lineLimit(1)
+            } label: {
+                Label(title, systemImage: icon)
+            }
+        }
+        .accessibilityIdentifier("settings.\(id)")
     }
 }
 
@@ -110,7 +129,7 @@ struct NotificationSettingsPage: View {
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        HabitiForm {
             if reminders.permission != .allowed {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -185,7 +204,7 @@ struct HapticsSettingsPage: View {
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        HabitiForm {
             Section {
                 if FeedbackPlayer.shared.supportsHaptics {
                     Toggle("Haptics", isOn: $settings.hapticsOn)
@@ -210,7 +229,7 @@ struct HapticsSettingsPage: View {
                                 Spacer()
                                 if settings.soundStyle == style {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(Color.habitiAccent)
                                         .fontWeight(.semibold)
                                 }
                             }
@@ -248,7 +267,7 @@ struct AboutPage: View {
     @State private var taps = 0
 
     var body: some View {
-        Form {
+        HabitiForm {
             Section {
                 LabeledContent("Version", value: BuildInfo.version)
                 LabeledContent("Build", value: BuildInfo.flavour)
