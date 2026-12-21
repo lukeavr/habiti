@@ -43,22 +43,24 @@ struct HabitsScreen: View {
             // The top bar: a segmented picker, which iOS draws as a glass capsule with a sliding
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
             .safeAreaBar(edge: .top) {
-                Picker("View", selection: $period) {
-                    ForEach(HabitsPeriod.allCases) { period in
-                        Text(period.title).tag(period)
+                VStack(spacing: 0) {
+                    Picker("View", selection: $period) {
+                        ForEach(HabitsPeriod.allCases) { period in
+                            Text(period.title).tag(period)
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-                .accessibilityIdentifier("habits.period")
-                if showRemindersBanner {
-                    RemindersOffBanner(permission: reminders.permission) {
-                        withAnimation(.snappy) { remindersBannerDismissed = true }
-                    }
+                    .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .accessibilityIdentifier("habits.period")
+                    if showRemindersBanner {
+                        RemindersOffBanner(permission: reminders.permission) {
+                            withAnimation(.snappy) { remindersBannerDismissed = true }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)

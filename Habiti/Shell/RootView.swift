@@ -1,6 +1,7 @@
 import HabitiCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 /// The three main screens, with Habits in the middle (spec 4.3), plus the + button.
 enum AppTab: Hashable {
@@ -216,6 +217,7 @@ struct RootView: View {
 
     private var clearPage: some View {
         Color.clear
+            .background(ClearTabPageBackground())
             .accessibilityHidden(true)
     }
 
@@ -387,5 +389,41 @@ enum BuildInfo {
         #else
         return String(localized: "Standard")
         #endif
+    }
+}
+
+/// SwiftUI on iOS has no way to make a tab's page transparent, and UIKit gives each page an opaque
+/// system background. This clears the backgrounds between an empty tab page and its tab bar
+/// controller, so the pager behind the tab bar shows through the glass, as content scrolls under it.
+private struct ClearTabPageBackground: UIViewRepresentable {
+    func makeUIView(context: Context) -> ClearingView { ClearingView() }
+    func updateUIView(_ uiView: ClearingView, context: Context) {}
+
+    final class ClearingView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            clearAncestors()
+            // The tab bar controller adds its views over several runs of the main loop.
+            DispatchQueue.main.async { [weak self] in self?.clearAncestors() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            clearAncestors()
+        }
+
+        private func clearAncestors() {
+            var view = superview
+            var steps = 0
+            while let current = view, steps < 16 {
+                current.backgroundColor = .clear
+                // Stop at the tab bar controller's own view, so nothing outside the tab view changes.
+                if current.next is UITabBarController { break }
+                view = current.superview
+                steps += 1
+            }
+        }
     }
 }

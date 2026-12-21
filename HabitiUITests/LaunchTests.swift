@@ -115,7 +115,8 @@ final class LaunchTests: XCTestCase {
         sleep(1)
         screenshot(app, "13 Delete confirmation")
         // iOS 27 shows the confirmation as a popover; tapping outside closes it, like Cancel.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        // The popover sits near the top, so the tap goes low on the screen, beside the times.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.7)).tap()
         sleep(1)
 
         app.buttons["Add habit"].firstMatch.tap()
@@ -144,6 +145,11 @@ final class LaunchTests: XCTestCase {
         app.buttons["Add habit"].firstMatch.tap()
         XCTAssertTrue(element(app, "editor.name").waitForExistence(timeout: 5))
         element(app, "editor.repeats").tap()
+        XCTAssertTrue(element(app, "schedule.summary").waitForExistence(timeout: 5))
+        sleep(1)
+        screenshot(app, "21a Schedule editor")
+        // Custom is at the bottom of the list, below the presets.
+        app.swipeUp()
         let custom = element(app, "schedule.custom")
         XCTAssertTrue(custom.waitForExistence(timeout: 5))
         custom.tap()
