@@ -52,7 +52,8 @@ final class LaunchTests: XCTestCase {
         name.tap()
         name.typeText("Alex")
         screenshot(app, "02 Onboarding name")
-        element(app, "onboarding.continue").tap()
+        // Return submits the name. (The keyboard's first-use tip can cover the Continue button.)
+        name.typeText("\n")
 
         let read = element(app, "onboarding.suggestion.read")
         let found = read.waitForExistence(timeout: 5)

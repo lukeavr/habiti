@@ -74,7 +74,7 @@ struct HabitRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel(rowDone: rowDone, progress: progress, measure: measure))
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("row.\(habit.name)")
+        .accessibilityIdentifier(day == today ? "row.\(habit.name)" : "row.\(habit.name).\(day)")
         // Swipes are hard to discover with VoiceOver, so rows offer the same actions (spec 4.4).
         .accessibilityAction(named: Text(rowDone ? "Undo" : "Complete")) { handle(.tap) }
         .accessibilityAction(named: Text("Log amount")) { openLog(flatSlot, false) }

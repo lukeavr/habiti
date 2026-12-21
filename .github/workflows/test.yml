@@ -63,7 +63,7 @@ jobs:
           cat build/screenshots/manifest.json 2>/dev/null || true
           for f in build/screenshots/*.png; do
             [ -e "$f" ] || continue
-            sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out /tmp/shot.jpg >/dev/null
+            sips -Z 1000 -s format jpeg -s formatOptions 55 "$f" --out /tmp/shot.jpg >/dev/null
             echo "SHOT-BEGIN $(basename "$f")"
             base64 -i /tmp/shot.jpg | fold -w 3000
             echo "SHOT-END"
