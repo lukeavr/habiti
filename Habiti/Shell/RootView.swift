@@ -6,8 +6,6 @@ import UIKit
 /// The three main screens, with Habits in the middle (spec 4.3), plus the + button.
 enum AppTab: Hashable {
     case statistics, habits, settings
-    /// The + button. It is never selected: tapping it opens the add habit sheet.
-    case add
 
     /// The screens in order, left to right, for swiping (NAV-02).
     static let screens: [AppTab] = [.statistics, .habits, .settings]
@@ -58,15 +56,17 @@ final class ShellState {
 ///   With Reduce Motion on, taps and swipes cross-fade instead (FD11, M2-13 to M2-15).
 /// - The standard TabView draws only the tab bar, with the moving glass disc, at the bottom of the
 ///   screen. Its pages are empty and clear, so the pager shows through the glass.
-/// - The + button is a tab with the iOS 27 prominent role, which iOS draws as a separate glass
-///   circle beside the tab bar. It appears on Habits only, so on Statistics and Settings the tab
-///   bar stretches across the freed space with the system's glass morph (NAV-06). Tapping it
-///   opens the add sheet instead of switching screens.
+/// - The + button is Habiti's own glass circle beside the tab bar, on Habits only (NAV-06). Going
+///   to Habits, the tab bar shifts left over about 0.6 seconds and a small bubble pops out of its
+///   right-hand side and grows into the + button. Leaving Habits, the button shrinks back into the
+///   bar and the bar shifts back to the centre. It is drawn by Habiti rather than as a tab with the
+///   prominent role, because iOS's own change between the two layouts can't be slowed or shaped.
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
     @Namespace private var namespace
 
@@ -83,6 +83,13 @@ struct RootView: View {
     private static let tabAreaHeight: CGFloat = 96
     /// How much room the screens leave at the bottom for the tab bar.
     private static let barInset: CGFloat = 72
+    /// The + button's size, the same height as the tab bar.
+    private static let addSize: CGFloat = 62
+    /// The space between the tab bar and the + button.
+    private static let addGap: CGFloat = 8
+    /// The width of the three-tab bar on iPhone, measured from the simulator screenshots. The bar
+    /// sizes itself to its tabs and sits in the middle of the screen.
+    private static let barWidth: CGFloat = 272
 
     var body: some View {
         @Bindable var shell = shell
@@ -95,18 +102,16 @@ struct RootView: View {
                     }
                     .gesture(screenSwipe(width: width))
                 tabBar
+                    // NAV-06: on Habits the bar shifts left to make room for the + button, so the
+                    // bar and the button sit together in the middle. A slow, gentle spring.
+                    .offset(x: barShifted ? -(Self.addSize + Self.addGap) / 2 : 0)
+                    .animation(Self.barShift(reduceMotion: reduceMotion), value: barShifted)
                     .frame(height: Self.tabAreaHeight + geometry.safeAreaInsets.bottom)
                     .ignoresSafeArea(edges: .bottom)
             }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            // Where the + button sits, so the add sheet can expand out of it (spec 2.2).
-            Color.clear
-                .frame(width: 56, height: 56)
-                .matchedTransitionSource(id: "add", in: namespace)
-                .padding(.trailing, 20)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            .overlay {
+                addButtonLayer(in: geometry)
+            }
         }
         .sheet(item: $shell.editor) { target in
             HabitEditorSheet(target: target, today: store.today)
@@ -144,6 +149,65 @@ struct RootView: View {
             openPendingLog(pending)
         }
         .onAppear(perform: launch)
+    }
+
+    // MARK: + button
+
+    /// Whether the + button shows: on Habits only (NAV-06).
+    private var showsAdd: Bool {
+        shell.selection == .habits
+    }
+
+    /// On iPhone the tab bar is at the bottom and shifts to make room. On iPad it is at the top,
+    /// so the + button floats at the bottom right and nothing shifts.
+    private var barShifted: Bool {
+        showsAdd && horizontalSizeClass == .compact
+    }
+
+    private static func barShift(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.15)
+    }
+
+    /// The + button, placed beside the tab bar. It pops out of the bar's right-hand side as a small
+    /// bubble and grows into the button (NAV-06).
+    @ViewBuilder
+    private func addButtonLayer(in geometry: GeometryProxy) -> some View {
+        let compact = horizontalSizeClass == .compact
+        let size = geometry.size
+        let bottom = geometry.safeAreaInsets.bottom
+        // The tab bar's centre line: it sits 12 points lower than the home indicator area, and is
+        // as tall as the button.
+        let centreY = size.height + bottom - max(bottom - 12, 8) - Self.addSize / 2
+        // With the bar shifted left by half the button and gap, the bar's right edge lands here.
+        let barRight = size.width / 2 + Self.barWidth / 2 - (Self.addSize + Self.addGap) / 2
+        let centreX = compact
+            ? barRight + Self.addGap + Self.addSize / 2
+            : size.width - 24 - Self.addSize / 2
+        let centre = CGPoint(x: centreX, y: compact ? centreY : size.height - 24 - Self.addSize / 2)
+        // The bubble starts at the bar's right-hand edge, and grows about its own centre.
+        let popDistance = compact ? Self.addGap + Self.addSize / 2 : 0
+        let anchor = UnitPoint(x: centre.x / max(size.width, 1), y: centre.y / max(size.height, 1))
+        ZStack {
+            if showsAdd {
+                AddHabitButton(size: Self.addSize) {
+                    shell.editor = .new(HabitDraft(today: store.today))
+                }
+                .matchedTransitionSource(id: "add", in: namespace)
+                .position(centre)
+                .transition(reduceMotion ? .opacity : .bubble(from: -popDistance, anchor: anchor))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .animation(addAnimation, value: showsAdd)
+    }
+
+    /// The bubble grows out a moment after the bar starts to move, with a little bounce. Going
+    /// away, it shrinks back into the bar quickly, before the bar has finished moving.
+    private var addAnimation: Animation {
+        if reduceMotion { return .easeInOut(duration: 0.25) }
+        return showsAdd
+            ? .spring(duration: 0.5, bounce: 0.35).delay(0.15)
+            : .easeIn(duration: 0.22)
     }
 
     // MARK: Pager
@@ -192,8 +256,6 @@ struct RootView: View {
             HabitsScreen()
         case .settings:
             SettingsScreen()
-        case .add:
-            EmptyView()
         }
     }
 
@@ -210,11 +272,6 @@ struct RootView: View {
             Tab("Settings", systemImage: "gearshape.fill", value: AppTab.settings) {
                 clearPage
             }
-            if shell.selection == .habits {
-                Tab("Add habit", systemImage: "plus", value: AppTab.add, role: .prominent) {
-                    clearPage
-                }
-            }
         }
         .tabBarMinimizeBehavior(.never)
     }
@@ -225,14 +282,12 @@ struct RootView: View {
             .accessibilityHidden(true)
     }
 
-    /// Tapping + opens the add sheet; tapping the current tab scrolls it back to its start (NAV-01).
+    /// Tapping the current tab scrolls it back to its start (NAV-01).
     private var tabSelection: Binding<AppTab> {
         Binding {
             shell.selection
         } set: { newValue in
-            if newValue == .add {
-                shell.editor = .new(HabitDraft(today: store.today))
-            } else if newValue == shell.selection {
+            if newValue == shell.selection {
                 if newValue == .habits { shell.scrollToNowToken += 1 }
                 if newValue == .settings { shell.settingsPath = NavigationPath() }
             } else {
@@ -354,6 +409,51 @@ struct RootView: View {
         withAnimation(.easeIn(duration: 0.15)) {
             greeting = nil
         }
+    }
+}
+
+/// The + button: a glass circle with a plus, beside the tab bar on Habits (NAV-06, spec 2.2).
+struct AddHabitButton: View {
+    let size: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: size, height: size)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(Text("Add habit"))
+        .accessibilityIdentifier("addHabit")
+    }
+}
+
+extension AnyTransition {
+    /// A bubble that pops out of a point to the left of the view, `distance` points away, and grows
+    /// into the view (NAV-06).
+    static func bubble(from distance: CGFloat, anchor: UnitPoint) -> AnyTransition {
+        .modifier(
+            active: BubbleEffect(scale: 0.15, offset: distance, opacity: 0, anchor: anchor),
+            identity: BubbleEffect(scale: 1, offset: 0, opacity: 1, anchor: anchor)
+        )
+    }
+}
+
+private struct BubbleEffect: ViewModifier {
+    let scale: CGFloat
+    let offset: CGFloat
+    let opacity: Double
+    let anchor: UnitPoint
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(scale, anchor: anchor)
+            .offset(x: offset)
+            .opacity(opacity)
     }
 }
 
