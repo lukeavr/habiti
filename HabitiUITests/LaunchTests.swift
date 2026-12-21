@@ -232,6 +232,13 @@ final class LaunchTests: XCTestCase {
         let water = element(app, "row.Drink water")
         XCTAssertTrue(water.waitForExistence(timeout: 5))
         XCTAssertTrue(water.label.contains("3 of 8"), water.label)
+        // Day view opens on now, which leaves Any time under the top bar: scroll it into view.
+        for _ in 0..<3 where !water.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
+            sleep(1)
+        }
+        XCTAssertTrue(water.isHittable)
 
         // The first swipe logs the glasses still needed.
         water.swipeRight()
@@ -269,7 +276,8 @@ final class LaunchTests: XCTestCase {
         screenshot(app, "42 Swiped from a Settings sub-page to Habits")
         XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
 
-        app.buttons["Settings"].firstMatch.tap()
+        // The tab, not the sub-page's back button, which is also labelled Settings.
+        app.tabBars.buttons["Settings"].firstMatch.tap()
         sleep(1)
         screenshot(app, "43 Back to Settings on the same sub-page")
         XCTAssertTrue(build.waitForExistence(timeout: 5))
