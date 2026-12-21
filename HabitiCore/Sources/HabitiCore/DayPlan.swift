@@ -7,12 +7,16 @@ public struct PlannedHabit: Sendable, Hashable {
     public var rules: HabitRules
     /// False once the habit is archived or has ended.
     public var isActive: Bool
+    /// The day the habit was archived. It is still shown on the days before it, when it was active
+    /// (STA-05).
+    public var archivedOn: LocalDay?
 
-    public init(id: UUID, sortOrder: Int, rules: HabitRules, isActive: Bool = true) {
+    public init(id: UUID, sortOrder: Int, rules: HabitRules, isActive: Bool = true, archivedOn: LocalDay? = nil) {
         self.id = id
         self.sortOrder = sortOrder
         self.rules = rules
         self.isActive = isActive
+        self.archivedOn = archivedOn
     }
 }
 
@@ -54,7 +58,7 @@ public enum DayPlanner {
         for habit in ordered {
             // An archived habit keeps its history: on past days it still shows if it was due.
             let wasDue = habit.rules.isDue(on: day)
-            if wasDue && (habit.isActive || day < today) {
+            if wasDue && (habit.isActive || day < min(habit.archivedOn ?? today, today)) {
                 let version = habit.rules.version(on: day)
                 // Quota habits sit in Any time with their period's progress, but are left out of
                 // the day's due habits and perfect days (DV-02, PRF-05).

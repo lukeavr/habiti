@@ -60,6 +60,8 @@ public struct HabitRules: Sendable, Hashable {
     /// Days on which the habit was completed, for "after last completion" schedules. Filled in by
     /// `HabitHistory` from the log.
     public var completedDays: Set<LocalDay>
+    /// Days skipped in Habitify, which are not due (IMP-20). Filled in by `HabitHistory`.
+    public var skippedDays: Set<LocalDay> = []
 
     public init(
         start: LocalDay,
@@ -116,7 +118,8 @@ public struct HabitRules: Sendable, Hashable {
             cycle: version.cycle,
             pauses: pauses,
             weekStart: weekStart,
-            completedDays: completedDays
+            completedDays: completedDays,
+            skippedDays: skippedDays
         )
         schedule.end = .never
         return schedule

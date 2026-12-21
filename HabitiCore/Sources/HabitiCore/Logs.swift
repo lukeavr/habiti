@@ -11,6 +11,15 @@ public enum LogKind: String, Sendable, Hashable, Codable {
     case markComplete
     /// A note with no change to progress (LOG-06).
     case noteOnly
+    /// One day imported from Habitify, with its amount and Habitify's status (IMP-20). Read-only.
+    case imported
+}
+
+/// Habitify's own word for an imported day. Only `skipped` changes how the day is judged: it
+/// becomes not due. The others are kept for reference, because the amount against the target
+/// decides the day (IMP-20, R14).
+public enum ImportedStatus: String, Sendable, Hashable, Codable {
+    case completed, failed, skipped
 }
 
 /// One entry in a habit's log. Logs are only ever added, never edited in place (SYN-01).
@@ -28,6 +37,8 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
     public var loggedAt: Date
     /// The user action that created this log. Undo removes every log of one action (DV-08).
     public var actionID: UUID
+    /// Habitify's status, for imported logs only.
+    public var importedStatus: ImportedStatus?
 
     public init(
         id: UUID = UUID(),
@@ -37,7 +48,8 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
         amount: Double = 0,
         note: String = "",
         loggedAt: Date = Date(),
-        actionID: UUID = UUID()
+        actionID: UUID = UUID(),
+        importedStatus: ImportedStatus? = nil
     ) {
         self.id = id
         self.day = day
@@ -47,6 +59,7 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
         self.note = note
         self.loggedAt = loggedAt
         self.actionID = actionID
+        self.importedStatus = importedStatus
     }
 }
 
@@ -145,6 +158,9 @@ public enum ProgressCalculator {
                     if log.amount > 0, let free = slots.first(where: { !done.contains($0) }) {
                         done.insert(free)
                     }
+                case .imported:
+                    // IMP-20: a simple habit is complete when anything was logged.
+                    if log.amount > 0 { done.formUnion(slots) }
                 case .noteOnly:
                     break
                 }
@@ -164,7 +180,7 @@ public enum ProgressCalculator {
             var marked = false
             for log in logs {
                 switch log.kind {
-                case .amount, .markComplete:
+                case .amount, .markComplete, .imported:
                     total += log.amount
                     if log.kind == .markComplete && log.amount == 0 { marked = true }
                 case .slotDone:
@@ -237,6 +253,8 @@ public struct HabitHistory: Sendable {
     public init(rules: HabitRules, logs: [LogEntry]) {
         self.rules = rules
         self.logsByDay = Dictionary(grouping: logs, by: \.day)
+        // Days skipped in Habitify are not due, so a skip neither grows nor breaks a streak (FD13).
+        self.rules.skippedDays = Set(logs.lazy.filter { $0.importedStatus == .skipped }.map(\.day))
         // "After last completion" schedules count from the last completion (design 4.5), so the
         // rules need to know the completed days.
         if rules.versions.contains(where: { $0.frequency.isAfterCompletion }) {

@@ -141,6 +141,8 @@ public struct Schedule: Sendable, Hashable, Codable {
     /// Days on which the habit was completed. Only "after last completion" schedules use them,
     /// because their next due day depends on the last completion.
     public var completedDays: Set<LocalDay>
+    /// Single days that are not due because they were skipped in Habitify (IMP-20).
+    public var skippedDays: Set<LocalDay>
 
     /// How far ahead to look for occurrences before deciding a schedule never ends.
     static let searchLimitInDays = 366 * 200
@@ -152,7 +154,8 @@ public struct Schedule: Sendable, Hashable, Codable {
         cycle: Cycle? = nil,
         pauses: [ClosedRange<LocalDay>] = [],
         weekStart: Weekday = .monday,
-        completedDays: Set<LocalDay> = []
+        completedDays: Set<LocalDay> = [],
+        skippedDays: Set<LocalDay> = []
     ) {
         self.frequency = frequency
         self.start = start
@@ -161,6 +164,7 @@ public struct Schedule: Sendable, Hashable, Codable {
         self.pauses = pauses
         self.weekStart = weekStart
         self.completedDays = completedDays
+        self.skippedDays = skippedDays
     }
 
     /// Whether the habit has an occurrence on `day` (OCC-01). Days that return false are "not due"
@@ -220,7 +224,7 @@ public struct Schedule: Sendable, Hashable, Codable {
     /// (OCC-01). The base rule then decides whether the day is due.
     public func isActive(_ day: LocalDay) -> Bool {
         guard day >= start else { return false }
-        if pauses.contains(where: { $0.contains(day) }) { return false }
+        if pauses.contains(where: { $0.contains(day) }) || skippedDays.contains(day) { return false }
         if let cycle, !cycle.isOn(day, start: start) { return false }
         return true
     }
