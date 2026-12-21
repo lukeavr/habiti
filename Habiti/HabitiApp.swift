@@ -86,6 +86,9 @@ struct HabitiApp: App {
                 environment.reminders.refresh()
             case .background:
                 AppEnvironment.scheduleRefresh()
+                // NAV-03: Settings remembers its sub-page while the app is open, and starts on its
+                // list again at the next app open.
+                environment.shell.settingsPath = NavigationPath()
             default:
                 break
             }

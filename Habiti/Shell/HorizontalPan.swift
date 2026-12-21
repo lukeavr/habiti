@@ -20,13 +20,16 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     }
 
     var direction: Direction = .both
+    /// A strip along the left edge, in points, where the pan never begins, so the standard back
+    /// swipe from the edge keeps working (NAV-03). Zero for none.
+    var leadingEdgeExclusion: CGFloat = 0
     var onBegan: () -> Void = {}
     var onChanged: (Value) -> Void = { _ in }
     var onEnded: (Value) -> Void
     var onCancelled: () -> Void = {}
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator(direction: direction)
+        Coordinator(direction: direction, leadingEdgeExclusion: leadingEdgeExclusion)
     }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
@@ -38,6 +41,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.direction = direction
+        context.coordinator.leadingEdgeExclusion = leadingEdgeExclusion
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -65,9 +69,11 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var direction: Direction
+        var leadingEdgeExclusion: CGFloat
 
-        init(direction: Direction) {
+        init(direction: Direction, leadingEdgeExclusion: CGFloat) {
             self.direction = direction
+            self.leadingEdgeExclusion = leadingEdgeExclusion
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -75,6 +81,11 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
             let velocity = pan.velocity(in: pan.view)
             guard abs(velocity.x) > abs(velocity.y) * 1.2 else { return false }
             if direction == .rightOnly && velocity.x <= 0 { return false }
+            if leadingEdgeExclusion > 0 {
+                // Where the finger started: where it is now, less how far it has moved.
+                let start = pan.location(in: pan.view).x - pan.translation(in: pan.view).x
+                if start < leadingEdgeExclusion { return false }
+            }
             return true
         }
 

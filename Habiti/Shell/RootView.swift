@@ -34,9 +34,13 @@ final class ShellState {
     var editor: EditorTarget?
     /// Goes up by one when Habits should scroll back to now (NAV-01, DV-07).
     var scrollToNowToken = 0
-    /// The Settings navigation path. While a sub-page is open, the screen swipe is off and the
-    /// standard back swipe works instead (NAV-03).
+    /// The Settings navigation path. It is kept while the user visits other screens, so coming
+    /// back to Settings shows the same sub-page, and cleared each time the app goes to the
+    /// background, so every app open starts on the Settings list (NAV-03).
     var settingsPath = NavigationPath()
+    /// The day Day view is showing just below its top bar, named by the header above the picker
+    /// (DV-01). Nil until Day view reports one, which means today.
+    var dayInView: LocalDay?
     /// Set when the app was opened from a notification, so the greeting doesn't show (LCH-02).
     var openedFromNotification = false
     /// A log screen to open, from a reminder's Log… button (spec 5.2).
@@ -239,16 +243,22 @@ struct RootView: View {
         }
     }
 
-    /// Whether the screen swipe is allowed: not inside a Settings sub-page (NAV-03), and not while
-    /// a sheet is open.
+    /// Whether the screen swipe is allowed: not while a sheet is open.
     private var swipeEnabled: Bool {
-        shell.settingsPath.isEmpty && shell.editor == nil && logTarget == nil
+        shell.editor == nil && logTarget == nil
+    }
+
+    /// Inside a Settings sub-page, a swipe that starts at the left edge is the standard back swipe,
+    /// so the screen swipe leaves that strip alone (NAV-03).
+    private var screenSwipeEdgeExclusion: CGFloat {
+        shell.selection == .settings && !shell.settingsPath.isEmpty ? 28 : 0
     }
 
     /// Swipes between the three screens (NAV-02). A swipe must travel at least 25% of the screen
     /// width, or be a quick flick. A swipe that starts on a habit row belongs to the row (NAV-04).
     private func screenSwipe(width: CGFloat) -> HorizontalPan {
         HorizontalPan(
+            leadingEdgeExclusion: screenSwipeEdgeExclusion,
             onChanged: { value in
                 guard swipeEnabled, !shell.swipeArbiter.rowRecentlySwiped else {
                     dragOffset = 0

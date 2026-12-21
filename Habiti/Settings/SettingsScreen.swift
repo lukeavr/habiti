@@ -12,7 +12,9 @@ enum SettingsPage: Hashable {
 }
 
 /// Settings (spec 4.17): the grouped list of the iOS Settings app, with a summary value on each
-/// row. Inside a sub-page the standard back swipe goes back, and the screen swipe is off (NAV-03).
+/// row. Inside a sub-page, a swipe from the left edge goes back and a swipe anywhere else changes
+/// screen, like on the Settings list. The open sub-page is kept while the user visits the other
+/// screens, and Settings starts on its list at each app open (NAV-03).
 struct SettingsScreen: View {
     @Environment(ShellState.self) private var shell
     @Environment(AppSettings.self) private var settings
@@ -54,6 +56,7 @@ struct SettingsScreen: View {
                 }
             }
             .navigationTitle("Settings")
+            .background(EdgeOnlyBackSwipe())
             .navigationDestination(for: SettingsPage.self) { page in
                 switch page {
                 case .notifications: NotificationSettingsPage()
@@ -62,6 +65,38 @@ struct SettingsScreen: View {
                 case .feedbackLab: FeedbackLab()
                 }
             }
+        }
+    }
+}
+
+/// iOS 26 and later let a swipe right anywhere on a pushed page go back. In Settings that swipe
+/// changes screen instead (NAV-03), so this turns the full-page back swipe off for the Settings
+/// stack. The standard back swipe from the left edge stays on.
+private struct EdgeOnlyBackSwipe: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.apply()
+    }
+
+    final class Controller: UIViewController {
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            apply()
+        }
+
+        func apply() {
+            navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = false
         }
     }
 }

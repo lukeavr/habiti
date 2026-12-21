@@ -76,8 +76,8 @@ struct HabitRow: View {
             }
         }
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 16))
-        .onTapGesture { handle(.tap) }
-        .gesture(rowSwipe)
+        .onTapGesture { handle(.tap, rowDone: rowDone) }
+        .gesture(rowSwipe(rowDone: rowDone))
         .contextMenu { menu(measure: measure) }
         .sheet(isPresented: $showPause) {
             PauseSheet(habit: habit)
@@ -93,7 +93,7 @@ struct HabitRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(day == today ? "row.\(habit.name)" : "row.\(habit.name).\(day)")
         // Swipes are hard to discover with VoiceOver, so rows offer the same actions (spec 4.4).
-        .accessibilityAction(named: Text(rowDone ? "Undo" : "Complete")) { handle(.tap) }
+        .accessibilityAction(named: Text(rowDone ? "Undo" : "Complete")) { handle(rowDone ? .swipeRight : .tap, rowDone: rowDone) }
         .accessibilityAction(named: Text("Log amount")) { openLog(flatSlot, false) }
         .accessibilityAction(named: Text("Edit habit")) { shell.editor = .edit(habit) }
     }
@@ -151,7 +151,7 @@ struct HabitRow: View {
         return Text(parts.joined(separator: ", "))
     }
 
-    private var rowSwipe: HorizontalPan {
+    private func rowSwipe(rowDone: Bool) -> HorizontalPan {
         HorizontalPan(
             direction: .rightOnly,
             onBegan: { shell.swipeArbiter.rowSwipeHappened() },
@@ -162,7 +162,7 @@ struct HabitRow: View {
             onEnded: { value in
                 shell.swipeArbiter.rowSwipeHappened()
                 if value.translation > Self.swipeThreshold || value.velocity > 900 {
-                    handle(.swipeRight)
+                    handle(.swipeRight, rowDone: rowDone)
                 }
                 withAnimation(.spring(duration: 0.35)) { dragOffset = 0 }
             },
@@ -172,11 +172,19 @@ struct HabitRow: View {
         )
     }
 
-    private func handle(_ gesture: RowGesture) {
+    private func handle(_ gesture: RowGesture, rowDone: Bool) {
         guard LoggingWindow.canLog(day, today: today) else {
             // DV-09: older days are dimmed and can't be changed.
             store.showOldDayMessage()
             return
+        }
+        // DV-14: a swipe right on a completed row undoes its newest entry, like Undo on the toast,
+        // whatever the swipe setting. The row shows the undo arrow while it is swiped.
+        if gesture == .swipeRight && rowDone {
+            let undid = withAnimation(.snappy) {
+                store.undoLatestEntry(of: habit, day: day, slot: slot)
+            }
+            if undid { return }
         }
         let command = RowCommands.command(
             for: gesture,

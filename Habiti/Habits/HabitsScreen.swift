@@ -44,6 +44,13 @@ struct HabitsScreen: View {
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
             .safeAreaBar(edge: .top) {
                 VStack(spacing: 0) {
+                    if period == .day {
+                        // DV-01: the date and progress sit above the picker.
+                        DayHeader()
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                            .padding(.bottom, 10)
+                    }
                     Picker("View", selection: $period) {
                         ForEach(HabitsPeriod.allCases) { period in
                             Text(period.title).tag(period)

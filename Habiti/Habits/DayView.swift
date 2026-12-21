@@ -30,6 +30,8 @@ struct DayView: View {
     @State private var expandedQuiet: [LocalDay: Set<Int>] = [:]
     @State private var logTarget: LogTarget?
     @State private var deleteTarget: Habit?
+    /// How far the top bar reaches into the scroll view, so the day just below it can be found.
+    @State private var topInset: CGFloat = 0
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -95,7 +97,7 @@ struct DayView: View {
 
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if firstDay > earliest {
                         // Loads older days on demand as the user scrolls up (DV-06).
                         ProgressView()
@@ -105,7 +107,10 @@ struct DayView: View {
                     }
                     ForEach(days, id: \.self) { day in
                         let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayBoundary)
-                        Section {
+                        VStack(alignment: .leading, spacing: 0) {
+                            // DV-06: a date line between days. The header above the picker names the
+                            // day in view (DV-01).
+                            DayDivider(day: day, today: today)
                             DaySection(
                                 day: day,
                                 today: today,
@@ -123,13 +128,25 @@ struct DayView: View {
                                 delete: { deleteTarget = $0 },
                                 nowVisible: $nowVisible
                             )
-                        } header: {
-                            DayHeader(day: day, today: today, plan: plan, histories: histories)
+                        }
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            // DV-01: the day whose rows sit just below the top bar is the day in view,
+                            // as a pinned header would show it.
+                            let frame = proxy.frame(in: .scrollView)
+                            let line = topInset + 1
+                            return frame.minY <= line && frame.maxY > line
+                        } action: { inView in
+                            if inView { shell.dayInView = day }
                         }
                         .id(day)
                     }
                 }
                 .padding(.bottom, 24)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentInsets.top
+            } action: { _, inset in
+                topInset = inset
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -162,38 +179,75 @@ struct DayView: View {
     static let nowID = "now"
 }
 
-/// The pinned header of one day: the date and progress (DV-01).
+/// The header above the Day, Week, Month and Year picker in Day view: the date of the day in view
+/// and its progress (DV-01). It names today until the user scrolls back into an earlier day.
 struct DayHeader: View {
-    let day: LocalDay
-    let today: LocalDay
-    let plan: DayPlan
-    let histories: [UUID: HabitHistory]
+    @Environment(AppSettings.self) private var settings
+    @Environment(ShellState.self) private var shell
+    @Query(sort: \Habit.sortOrder) private var habits: [Habit]
+    /// One point larger than the system's Title 2 style, and scaled with Dynamic Type like it.
+    @ScaledMetric(relativeTo: .title2) private var dateSize: CGFloat = 23
 
     var body: some View {
-        let done = plan.due.filter { histories[$0]?.progress(on: day).isComplete == true }.count
+        TimelineView(.everyMinute) { context in
+            let today = settings.clock.habitDay(containing: context.date)
+            let day = min(shell.dayInView ?? today, today)
+            content(day: day, today: today)
+        }
+    }
+
+    private func content(day: LocalDay, today: LocalDay) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(Wording.dayTitle(day))
-                .font(.title2.weight(.bold))
+                .font(.system(size: dateSize, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Group {
-                if plan.due.isEmpty {
-                    Text(day == today ? "Nothing due today." : "Nothing was due.")
-                } else if done == plan.due.count {
-                    Text(day == today ? "Every habit done today. Well done!" : "Every habit done.")
-                } else {
-                    Text("\(done) of \(plan.due.count) done")
-                }
+            if habits.contains(where: \.isActive) {
+                summary(day: day, today: today)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.snappy, value: day)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(day == today ? "day.header.today" : "day.header")
+    }
+
+    private func summary(day: LocalDay, today: LocalDay) -> Text {
+        let histories = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.history) })
+        let planned = habits.map { $0.planned(from: histories[$0.id]!) }
+        let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayBoundary)
+        let done = plan.due.filter { histories[$0]?.progress(on: day).isComplete == true }.count
+        if plan.due.isEmpty {
+            return Text(day == today ? "Nothing due today." : "Nothing was due.")
+        } else if done == plan.due.count {
+            return Text(day == today ? "Every habit done today. Well done!" : "Every habit done.")
+        } else {
+            return Text("\(done) of \(plan.due.count) done")
+        }
+    }
+}
+
+/// The line that starts each day in the Day view timeline (DV-06): a small date and a hairline.
+struct DayDivider: View {
+    let day: LocalDay
+    let today: LocalDay
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(day == today ? String(localized: "Today") : Wording.dayTitle(day))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            Rectangle()
+                .fill(.separator)
+                .frame(height: 1)
+        }
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 10)
-        .background(.background)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(day == today ? "day.header.today" : "day.header")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -222,4 +222,56 @@ final class LaunchTests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
     }
+
+    /// DV-14: a swipe right on a completed row undoes its newest entry, as Undo on the toast does.
+    /// Drink water is a measured habit, which before this change ignored the swipe once complete.
+    @MainActor
+    func testSwipeUndoesCompletedRow() throws {
+        let app = launch(["-demoData"])
+        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+        let water = element(app, "row.Drink water")
+        XCTAssertTrue(water.waitForExistence(timeout: 5))
+        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
+
+        // The first swipe logs the glasses still needed.
+        water.swipeRight()
+        sleep(1)
+        XCTAssertTrue(water.label.contains("8 of 8"), water.label)
+        screenshot(app, "40 Drink water completed by a swipe")
+        sleep(4) // Let the undo toast go, so the swipe is the only way back.
+
+        // The second swipe undoes that entry.
+        water.swipeRight()
+        sleep(1)
+        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
+        screenshot(app, "41 Drink water undone by a swipe")
+    }
+
+    /// NAV-03: the screen swipe works inside a Settings sub-page, and Settings comes back on the
+    /// same sub-page.
+    @MainActor
+    func testSettingsSubPageSwipe() throws {
+        let app = launch(["-demoData"])
+        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+        app.buttons["Settings"].firstMatch.tap()
+        let about = element(app, "settings.about")
+        XCTAssertTrue(about.waitForExistence(timeout: 5))
+        about.tap()
+        let build = element(app, "about.build")
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        sleep(1)
+
+        // A swipe right that starts away from the left edge changes screen instead of going back.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        sleep(1)
+        screenshot(app, "42 Swiped from a Settings sub-page to Habits")
+        XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
+
+        app.buttons["Settings"].firstMatch.tap()
+        sleep(1)
+        screenshot(app, "43 Back to Settings on the same sub-page")
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+    }
 }

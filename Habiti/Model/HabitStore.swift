@@ -336,6 +336,44 @@ final class HabitStore {
         }
     }
 
+    /// Swipe right on a completed row (DV-14): undoes the newest entry, the way Undo on the toast
+    /// does. Every log of that entry's action is removed (SYN-01); a note it carried is kept as a
+    /// note on its own. On a row for one slot of a simple habit, the newest entry for that slot is
+    /// chosen. Returns false when the day has nothing to undo, such as a quota habit whose quota
+    /// was met on other days.
+    @discardableResult
+    func undoLatestEntry(of habit: Habit, day: LocalDay, slot: WallClockTime??) -> Bool {
+        guard LoggingWindow.canLog(day, today: today) else {
+            showOldDayMessage()
+            return true
+        }
+        let entries = habit.logs(on: day).filter { $0.kind != LogKind.noteOnly.rawValue }
+        var candidates = entries
+        if let slot, case .simple = habit.history.rules.version(on: day).tracking {
+            let minutes = slot?.minutesSinceMidnight ?? -1
+            let forSlot = entries.filter {
+                ($0.kind == LogKind.slotDone.rawValue && $0.slotMinutes == minutes) || $0.kind == LogKind.markComplete.rawValue
+            }
+            if !forSlot.isEmpty { candidates = forSlot }
+        }
+        guard let latest = candidates.max(by: { $0.loggedAt < $1.loggedAt }) else { return false }
+        let action = latest.actionID
+        for log in entries where log.actionID == action {
+            if log.note.isEmpty {
+                context.delete(log)
+            } else {
+                log.kind = LogKind.noteOnly.rawValue
+                log.amount = 0
+            }
+        }
+        save()
+        if toast?.action == .removeLogs(action) {
+            toast = nil
+        }
+        undone()
+        return true
+    }
+
     func showOldDayMessage() {
         toast = UndoToast(message: String(localized: "Days older than a week can't be changed."), action: .none)
     }
