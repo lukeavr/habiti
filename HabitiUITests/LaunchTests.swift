@@ -7,6 +7,17 @@ final class LaunchTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Keeps a picture of the screen a test failed on.
+    override func record(_ issue: XCTIssue) {
+        let title = "99 Failed in " + name.filter { $0.isLetter || $0.isNumber }
+        // UI tests run on the main thread, which is where screenshots have to be taken.
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated {
+            test.screenshot(XCUIApplication(), title)
+        }
+        super.record(issue)
+    }
+
     @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
@@ -180,6 +191,9 @@ final class LaunchTests: XCTestCase {
         screenshot(app, "25 Haptics and sounds settings")
         app.navigationBars.buttons.firstMatch.tap()
         sleep(1)
+        app.swipeUp()
+        sleep(1)
+        screenshot(app, "25a Settings, lower")
         element(app, "settings.about").tap()
         let build = element(app, "about.build")
         XCTAssertTrue(build.waitForExistence(timeout: 5))
@@ -232,6 +246,9 @@ final class LaunchTests: XCTestCase {
         app.buttons["Settings"].firstMatch.tap()
         let about = element(app, "settings.about")
         XCTAssertTrue(about.waitForExistence(timeout: 5))
+        // About is the last row, and starts behind the tab bar.
+        app.swipeUp()
+        sleep(1)
         about.tap()
         let build = element(app, "about.build")
         XCTAssertTrue(build.waitForExistence(timeout: 5))
@@ -378,7 +395,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(element(app, "banner.holiday").waitForNonExistence(timeout: 5))
     }
 
-    /// Importing a made-up Habitify export, undoing it, and Delete all data (M3-11, M3-16, M3-21).
+    /// Importing a made-up Habitify export, undoing it, and Delete all data (M3-11, M3-16, M3-23).
     @MainActor
     func testM3ImportAndDelete() throws {
         let app = launch(["-demoData", "-sampleImport"])
@@ -392,17 +409,13 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(floss.waitForExistence(timeout: 10))
         sleep(1)
         screenshot(app, "71 Import preview")
+        // Drink Water is added to the demo habit with the same name, so nothing needs a target.
         let save = element(app, "import.save")
-        if save.isEnabled {
-            XCTFail("Drink Water has no target yet, so the import should wait for one.")
-        }
+        XCTAssertTrue(save.isEnabled)
         element(app, "import.item.Drink Water").tap()
         sleep(1)
         screenshot(app, "72 Import, one habit")
         back(app)
-        // Leave Drink Water out instead of setting a target.
-        app.switches["Import Drink Water"].firstMatch.tap()
-        XCTAssertTrue(save.isEnabled)
         save.tap()
         let done = element(app, "import.done")
         XCTAssertTrue(done.waitForExistence(timeout: 20))

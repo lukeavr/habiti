@@ -8,9 +8,13 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct StoreTests {
+    /// A context doesn't keep its container alive, so the containers are kept until the tests end.
+    private static var containers: [ModelContainer] = []
+
     private func makeStore() throws -> HabitStore {
         let configuration = ModelConfiguration(UUID().uuidString, schema: Schema(versionedSchema: HabitiSchemaV3.self), isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try Persistence.open(configuration)
+        Self.containers.append(container)
         let suite = "habiti.tests.\(UUID().uuidString)"
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
         let store = HabitStore(context: container.mainContext, settings: settings)

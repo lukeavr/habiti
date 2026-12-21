@@ -70,6 +70,12 @@ jobs:
           # Also print small copies into the log, so they can be checked where artifact downloads
           # aren't available.
           cat build/screenshots/manifest.json 2>/dev/null || true
+          # The part of each crash report that says where the app stopped.
+          for f in build/screenshots/*.ips; do
+            [ -e "$f" ] || continue
+            echo "CRASH $(basename "$f")"
+            python3 scripts/crash_summary.py "$f" || true
+          done
           for f in build/screenshots/*.png; do
             [ -e "$f" ] || continue
             sips -Z 1000 -s format jpeg -s formatOptions 55 "$f" --out /tmp/shot.jpg >/dev/null

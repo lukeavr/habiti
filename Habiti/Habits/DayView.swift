@@ -32,6 +32,8 @@ struct DayView: View {
     @State private var deleteTarget: Habit?
     /// Where each loaded day starts, to find the day just below the top bar (DV-01).
     @State private var dayStarts = DayStarts()
+    /// The height between the top bar and the tab bar.
+    @State private var viewport: CGFloat = 0
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -132,9 +134,13 @@ struct DayView: View {
                                     logTarget = LogTarget(habit: habit, day: day, slot: slot, focusNote: focusNote)
                                 },
                                 delete: { deleteTarget = $0 },
-                                nowVisible: $nowVisible
+                                nowVisible: $nowVisible,
+                                nowMoved: { dayStarts.now = $0 }
                             )
                         }
+                        // Today fills the screen even with a few habits, so opening the app shows
+                        // today, and its date in the header, instead of the end of yesterday (LCH-03).
+                        .frame(minHeight: day == today ? viewport : nil, alignment: .top)
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.frame(in: .named(DayView.daysSpace)).minY
                         } action: { start in
@@ -154,6 +160,11 @@ struct DayView: View {
                 dayStarts.visibleTop = top
                 updateDayInView()
             }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom, 0)
+            } action: { _, height in
+                viewport = height
+            }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onAppear {
@@ -163,7 +174,7 @@ struct DayView: View {
                     showRequestedDay(earliest: earliest, today: today, proxy: proxy)
                 } else {
                     Task { @MainActor in
-                        proxy.scrollTo(DayView.nowID, anchor: .center)
+                        showNow(today: today, proxy: proxy)
                     }
                 }
             }
@@ -203,10 +214,20 @@ struct DayView: View {
             proxy.scrollTo(today, anchor: .bottom)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(60))
-                proxy.scrollTo(DayView.nowID, anchor: .center)
+                showNow(today: today, proxy: proxy)
             }
         } else {
-            withAnimation(.snappy) { proxy.scrollTo(DayView.nowID, anchor: .center) }
+            withAnimation(.snappy) { showNow(today: today, proxy: proxy) }
+        }
+    }
+
+    /// Puts the current time in the middle of the screen. Early in the day that would show the end of
+    /// yesterday above it, so today starts at the top instead (LCH-03).
+    private func showNow(today: LocalDay, proxy: ScrollViewProxy) {
+        if let now = dayStarts.now, let start = dayStarts.starts[today], now - start < viewport / 2 {
+            proxy.scrollTo(today, anchor: .top)
+        } else {
+            proxy.scrollTo(DayView.nowID, anchor: .center)
         }
     }
 
@@ -234,7 +255,7 @@ struct DayView: View {
     /// DV-01: the day whose rows sit just below the top bar is the day in view, as a pinned header
     /// would show it. The header above the picker names it.
     private func updateDayInView() {
-        let line = dayStarts.visibleTop + 1
+        let line = dayStarts.visibleTop + 4
         let day = dayStarts.starts.filter { $0.value <= line }.max { $0.key < $1.key }?.key
         if let day, day != shell.dayInView {
             shell.dayInView = day
@@ -247,6 +268,8 @@ struct DayView: View {
 final class DayStarts {
     var starts: [LocalDay: CGFloat] = [:]
     var visibleTop: CGFloat = 0
+    /// Where the current-time line is.
+    var now: CGFloat?
 }
 
 /// The header above the Day, Week, Month and Year picker in Day view: the date of the day in view
@@ -334,6 +357,7 @@ struct DaySection: View {
     let openLog: (Habit, WallClockTime?, Bool) -> Void
     let delete: (Habit) -> Void
     @Binding var nowVisible: Bool
+    let nowMoved: (CGFloat) -> Void
 
     @Environment(AppSettings.self) private var settings
     @State private var showNotDue = false
@@ -476,6 +500,11 @@ struct DaySection: View {
             .id(DayView.nowID)
             .onScrollVisibilityChange(threshold: 0.1) { visible in
                 nowVisible = visible
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .named(DayView.daysSpace)).midY
+            } action: { position in
+                nowMoved(position)
             }
     }
 

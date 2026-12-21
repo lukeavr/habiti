@@ -298,13 +298,13 @@ struct CalendarPage: View {
                         reminders.refresh()
                     }
                 )) {
-                    Text("Automatic (\(Wording.weekdayName(WeekStart.region(.current).firstWeekday)))").tag(Weekday?.none)
+                    Text("Automatic").tag(Weekday?.none)
                     ForEach([Weekday.monday, .saturday, .sunday], id: \.self) { weekday in
                         Text(Wording.weekdayName(weekday)).tag(Weekday?.some(weekday))
                     }
                 }
             } footer: {
-                Text("Automatic follows your iPhone's region. Weekly habits count each week from this day.")
+                Text("Automatic follows your iPhone's region (\(Wording.weekdayName(WeekStart.region(.current).firstWeekday))). Weekly habits count each week from this day.")
             }
 
             Section {
