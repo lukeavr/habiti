@@ -2,8 +2,9 @@ import XCTest
 
 /// The launch smoke test (spec 12.5), plus a walk through M1 that saves screenshots, so each build
 /// can be checked by eye without a Mac. The screenshots are uploaded with the Test workflow run.
+@MainActor
 final class LaunchTests: XCTestCase {
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
     }
 
@@ -54,8 +55,9 @@ final class LaunchTests: XCTestCase {
         element(app, "onboarding.continue").tap()
 
         let read = element(app, "onboarding.suggestion.read")
-        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        let found = read.waitForExistence(timeout: 5)
         screenshot(app, "03 Onboarding first habit")
+        XCTAssertTrue(found)
         read.tap()
 
         let save = element(app, "editor.save")
