@@ -240,18 +240,26 @@ final class LaunchTests: XCTestCase {
         }
         XCTAssertTrue(water.isHittable)
 
-        // The first swipe logs the glasses still needed.
-        water.swipeRight()
+        // The first swipe logs the glasses still needed. A steady drag, like a finger, rather than
+        // XCTest's quick swipe.
+        swipeRowRight(app, water)
         sleep(1)
-        XCTAssertTrue(water.label.contains("8 of 8"), water.label)
         screenshot(app, "40 Drink water completed by a swipe")
+        XCTAssertTrue(water.label.contains("8 of 8"), water.label)
         sleep(4) // Let the undo toast go, so the swipe is the only way back.
 
         // The second swipe undoes that entry.
-        water.swipeRight()
+        swipeRowRight(app, water)
         sleep(1)
-        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
         screenshot(app, "41 Drink water undone by a swipe")
+        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
+    }
+
+    @MainActor
+    private func swipeRowRight(_ app: XCUIApplication, _ row: XCUIElement) {
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 600, thenHoldForDuration: 0.05)
     }
 
     /// NAV-03: the screen swipe works inside a Settings sub-page, and Settings comes back on the
