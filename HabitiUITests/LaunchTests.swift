@@ -259,7 +259,7 @@ final class LaunchTests: XCTestCase {
     private func swipeRowRight(_ app: XCUIApplication, _ row: XCUIElement) {
         let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
         let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 600, thenHoldForDuration: 0.05)
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.05)
     }
 
     /// NAV-03: the screen swipe works inside a Settings sub-page, and Settings comes back on the
