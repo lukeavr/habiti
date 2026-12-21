@@ -250,7 +250,6 @@ final class LaunchTests: XCTestCase {
         swipeRowRight(app, water)
         sleep(1)
         screenshot(app, "40 Drink water completed by a swipe")
-        print("SWIPE-DEBUG row frame \(water.frame) :: \(element(app, "debug.swipe").label)")
         XCTAssertTrue(water.label.contains("8 of 8"), water.label)
         sleep(4) // Let the undo toast go, so the swipe is the only way back.
 
