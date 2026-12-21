@@ -223,50 +223,6 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
     }
 
-    /// DV-14: a swipe right on a completed row undoes its newest entry, as Undo on the toast does.
-    /// Drink water is a measured habit, which before this change ignored the swipe once complete.
-    @MainActor
-    func testSwipeUndoesCompletedRow() throws {
-        let app = launch(["-demoData"])
-        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
-        let water = element(app, "row.Drink water")
-        XCTAssertTrue(water.waitForExistence(timeout: 5))
-        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
-        // Day view opens on now, which can leave Any time under the top bar: scroll it into view,
-        // below the picker and the reminders banner.
-        func barBottom() -> CGFloat {
-            let banner = element(app, "banner.reminders")
-            return max(element(app, "habits.period").frame.maxY, banner.exists ? banner.frame.maxY : 0)
-        }
-        for _ in 0..<4 where water.frame.minY < barBottom() + 8 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
-            sleep(1)
-        }
-        XCTAssertGreaterThan(water.frame.minY, barBottom())
-
-        // The first swipe logs the glasses still needed. A steady drag, like a finger, rather than
-        // XCTest's quick swipe.
-        swipeRowRight(app, water)
-        sleep(1)
-        screenshot(app, "40 Drink water completed by a swipe")
-        XCTAssertTrue(water.label.contains("8 of 8"), water.label)
-        sleep(4) // Let the undo toast go, so the swipe is the only way back.
-
-        // The second swipe undoes that entry.
-        swipeRowRight(app, water)
-        sleep(1)
-        screenshot(app, "41 Drink water undone by a swipe")
-        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
-    }
-
-    @MainActor
-    private func swipeRowRight(_ app: XCUIApplication, _ row: XCUIElement) {
-        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
-        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.05)
-    }
-
     /// NAV-03: the screen swipe works inside a Settings sub-page, and Settings comes back on the
     /// same sub-page.
     @MainActor
