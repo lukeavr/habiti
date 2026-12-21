@@ -206,7 +206,7 @@ struct HolidayPage: View {
             guard let holiday else { return }
             from = LocalDay(number: holiday.startDay).date
             until = LocalDay(number: holiday.endDay ?? holiday.startDay).date
-            keepGoing = Set(active.filter(store.keepsGoing).map(\.id))
+            keepGoing = Set(active.filter { store.keepsGoing($0) }.map(\.id))
         }
     }
 

@@ -226,7 +226,9 @@ struct MonthGrid<Cell: View>: View {
                         if day >= month.first && day <= month.last {
                             cell(day)
                         } else {
-                            Color.clear.accessibilityHidden(true)
+                            Color.clear
+                                .gridCellUnsizedAxes(.vertical)
+                                .accessibilityHidden(true)
                         }
                     }
                 }
@@ -346,7 +348,7 @@ private struct YearHeatMap: View {
     }
 
     private func colours(_ month: CalendarMonth) -> [Color] {
-        overviews(month).map(HeatMapColour.fill)
+        overviews(month).map { HeatMapColour.fill($0) }
     }
 
     private func accessibilityText(_ month: CalendarMonth) -> String {

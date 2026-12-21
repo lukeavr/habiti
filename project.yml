@@ -72,8 +72,8 @@ targets:
     sources:
       - HabitiTests
     dependencies:
+      # HabitiCore comes with the app. Linking it here too would give two copies of its types.
       - target: Habiti
-      - package: HabitiCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti.tests

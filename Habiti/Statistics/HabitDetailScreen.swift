@@ -164,7 +164,7 @@ struct HabitDetailScreen: View {
         }
     }
 
-    private static func weekday(_ key: Int) -> String {
+    private nonisolated static func weekday(_ key: Int) -> String {
         Weekday(rawValue: key).map(Wording.weekdayName) ?? ""
     }
 

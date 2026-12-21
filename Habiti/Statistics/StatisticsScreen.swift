@@ -198,7 +198,7 @@ struct StatisticsScreen: View {
 
     private func needsAttention(_ summary: StatisticsSummary) -> String {
         if summary.weeksNeeded > 0 { return Wording.weeksNeeded(summary.weeksNeeded) }
-        let names = summary.needsAttention.compactMap(name)
+        let names = summary.needsAttention.compactMap { name($0) }
         return names.isEmpty ? String(localized: "Nothing. All going well.") : names.formatted(.list(type: .and))
     }
 
