@@ -53,11 +53,11 @@ jobs:
           set -o pipefail
           only=()
           for test in $ONLY; do only+=("-only-testing:$test"); done
-          scripts/watch-app.sh &
+          scripts/watch-app.sh /tmp/test.log &
           trap "kill $!" EXIT
-          # Chosen tests run three times, to catch the ones that only fail sometimes.
+          # Chosen tests run several times, to catch the ones that only fail sometimes.
           again=()
-          if [ -n "$ONLY" ]; then again=(-test-iterations 3); fi
+          if [ -n "$ONLY" ]; then again=(-test-iterations 8); fi
           xcodebuild test \
             -project Habiti.xcodeproj \
             -scheme Habiti \
@@ -65,7 +65,7 @@ jobs:
             -resultBundlePath build/Test.xcresult \
             ${only[@]+"${only[@]}"} \
             ${again[@]+"${again[@]}"} \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO | tee /tmp/test.log
 
       - name: Export the screenshots
         if: always()

@@ -1,20 +1,23 @@
 #!/bin/bash
-# Runs beside the tests. When the app in the simulator stays busy, or does nothing at all, for a while,
-# this prints what it is doing, so a test that timed out can be explained from the log (spec 12.2).
-busy=0
-idle=0
+# watch-app.sh TEST_LOG
+# Runs beside the tests. When a test waits a long time for an answer from the app, this prints what the
+# app is doing, so the timeout can be explained from the log (spec 12.2).
+log=$1
+waiting=0
 last=""
-while sleep 6; do
+while sleep 5; do
+  line=$(grep "^    t = " "$log" 2>/dev/null | tail -1)
   pid=$(pgrep -x Habiti | tail -1)
-  [ -n "$pid" ] || continue
-  if [ "$pid" != "$last" ]; then busy=0; idle=0; last=$pid; fi
-  cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
-  if [ "${cpu:-0}" -ge 90 ]; then busy=$((busy + 1)); else busy=0; fi
-  if [ "${cpu:-0}" -le 1 ]; then idle=$((idle + 1)); else idle=0; fi
-  if [ "$busy" -eq 5 ] || [ "$idle" -eq 7 ]; then
-    echo "APP-SAMPLE (${cpu}% CPU)"
+  if [ -n "$pid" ] && [ "$line" = "$last" ] && [[ "$line" == *"Checking existence"* || "$line" == *"Find the"* ]]; then
+    waiting=$((waiting + 1))
+  else
+    waiting=0
+  fi
+  last=$line
+  if [ "$waiting" -eq 3 ]; then
+    echo "APP-SAMPLE $(ps -o %cpu= -p "$pid")% CPU, $line"
     sample "$pid" 2 -mayDie -file /tmp/sample.txt >/dev/null 2>&1
-    head -c 60000 /tmp/sample.txt
+    head -c 90000 /tmp/sample.txt
     echo "APP-SAMPLE-END"
   fi
 done
