@@ -8,19 +8,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct StoreTests {
-    /// A context doesn't keep its container alive, so the containers are kept until the tests end.
-    private static var containers: [ModelContainer] = []
-
-    private func makeStore() throws -> HabitStore {
-        let configuration = ModelConfiguration(UUID().uuidString, schema: Schema(versionedSchema: HabitiSchemaV3.self), isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        let container = try Persistence.open(configuration)
-        Self.containers.append(container)
-        let suite = "habiti.tests.\(UUID().uuidString)"
-        let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
-        let store = HabitStore(context: container.mainContext, settings: settings)
-        store.feedback = SilentFeedback()
-        return store
-    }
+    private func makeStore() throws -> HabitStore { try TestStore.make() }
 
     private func addHabit(_ store: HabitStore, _ name: String, from start: LocalDay, measured: Bool = false) -> Habit {
         var draft = HabitDraft(today: store.today)
@@ -77,12 +65,45 @@ struct StoreTests {
             log.habit = habit
             try context.save()
         }
-        let container = try Persistence.open(ModelConfiguration("Habiti", schema: Schema(versionedSchema: HabitiSchemaV3.self), url: url, cloudKitDatabase: .none))
+        let container = try Persistence.open(ModelConfiguration("Habiti", schema: Schema(versionedSchema: HabitiSchemaV4.self), url: url, cloudKitDatabase: .none))
         let habits = try container.mainContext.fetch(FetchDescriptor<Habit>())
         #expect(habits.map(\.id) == [id])
         #expect(habits.first?.logs?.first?.note == "Chapter 1")
         #expect(habits.first?.versions?.count == 1)
         #expect(habits.first?.habitifyID == nil)
+    }
+
+    /// Data saved by M3 opens in M4a with nothing lost, and with no tap amounts yet (SET-05).
+    @Test func upgradesFromM3() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Habiti.store")
+        let id = UUID()
+        do {
+            let schema = Schema(versionedSchema: HabitiSchemaV3.self)
+            let old = try ModelContainer(for: schema, configurations: ModelConfiguration("Habiti", schema: schema, url: url, cloudKitDatabase: .none))
+            let context = ModelContext(old)
+            let habit = HabitiSchemaV3.Habit(id: id, name: "Teeth", icon: "sf:mouth.fill", sortOrder: 0, startDay: 20_000)
+            habit.habitifyID = "A"
+            context.insert(habit)
+            let log = HabitiSchemaV3.CompletionLog()
+            log.day = 20_001
+            log.note = "Slow"
+            context.insert(log)
+            log.habit = habit
+            let pause = HabitiSchemaV3.Pause()
+            pause.startDay = 20_005
+            context.insert(pause)
+            pause.habit = habit
+            try context.save()
+        }
+        let container = try Persistence.open(ModelConfiguration("Habiti", schema: Schema(versionedSchema: HabitiSchemaV4.self), url: url, cloudKitDatabase: .none))
+        let habit = try #require(try container.mainContext.fetch(FetchDescriptor<Habit>()).first)
+        #expect(habit.id == id && habit.habitifyID == "A")
+        #expect(habit.logs?.first?.note == "Slow")
+        #expect(habit.pauses?.first?.startDay == 20_005)
+        #expect(habit.tapAmount == nil)
     }
 
     // MARK: Import (M3-16, M3-21, M3-23, M3-24)
@@ -305,10 +326,4 @@ struct StoreTests {
         #expect(!relaunched.summaryCards.visible(SummaryCard.all).contains("partialStreak"))
         #expect(relaunched.timeframe == .last90Days)
     }
-}
-
-/// Plays nothing.
-@MainActor
-private final class SilentFeedback: FeedbackPlaying {
-    func play(_ kind: FeedbackKind, settings: AppSettings) {}
 }

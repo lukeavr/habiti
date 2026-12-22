@@ -176,6 +176,7 @@ final class HabitStore {
         habit.setEnd(draft.end)
         habit.reminderOn = draft.hasTimes ? draft.reminderOn : false
         habit.tapOverride = draft.tapOverride?.rawValue
+        habit.tapAmount = draft.tapOverride == .addAmount ? draft.trackingValue.measure?.tapAmount(draft.tapAmount) : nil
         habit.swipeOverride = draft.swipeOverride?.rawValue
     }
 
@@ -200,6 +201,15 @@ final class HabitStore {
             }
             existing.removeLast(existing.count - versions.count)
         }
+    }
+
+    /// Changes what a tap does for one habit, from Settings › Logging › Taps by habit (SET-05). It
+    /// applies to later taps only.
+    func setTap(_ tap: TapBehaviour?, amount: Double? = nil, for habit: Habit) {
+        let measure = history(of: habit).rules.currentVersion(today: today).tracking.measure
+        habit.tapOverride = tap?.rawValue
+        habit.tapAmount = tap == .addAmount ? measure?.tapAmount(amount ?? habit.tapAmount) : nil
+        save(changed: habit)
     }
 
     /// Hides the habit everywhere except Settings › Habits and Statistics history. Reminders stop
@@ -386,6 +396,10 @@ final class HabitStore {
             showImportedDayMessage()
             return
         }
+        if command == .undoLatest {
+            undoLatestEntry(of: habit, day: day, slot: slot)
+            return
+        }
         let before = snapshot(habit, day: day)
         let action = UUID()
         switch command {
@@ -395,17 +409,21 @@ final class HabitStore {
             removeDone(slot: slot, of: habit, day: day)
         case .logRemaining(let amount):
             addLog(to: habit, day: day, kind: .markComplete, amount: amount, source: source, action: action)
+        case .addAmount(let amount):
+            addLog(to: habit, day: day, kind: .amount, amount: amount, source: source, action: action)
         case .undoCompletion:
             for log in habit.logs(on: day) where log.kind == LogKind.markComplete.rawValue {
                 context.delete(log)
             }
-        case .openLog, .none:
+        case .openLog, .undoLatest, .none:
             return
         }
         save(changed: habit)
         switch command {
         case .unmarkSlot, .undoCompletion:
             undone()
+        case .addAmount(let amount):
+            completed(habit, day: day, slot: slot, before: before, action: action, source: source, added: amount)
         default:
             completed(habit, day: day, slot: slot, before: before, action: action, source: source)
         }
@@ -626,7 +644,7 @@ final class HabitStore {
     }
 
     /// After a log: decides and plays the feedback, shows the toast, and records a milestone.
-    private func completed(_ habit: Habit, day: LocalDay, slot: WallClockTime??, before: Snapshot, action: UUID, source: LogSource) {
+    private func completed(_ habit: Habit, day: LocalDay, slot: WallClockTime??, before: Snapshot, action: UUID, source: LogSource, added: Double? = nil) {
         let after = self.history(of: habit)
         let afterState = after.displayState(on: day)
         let afterStreaks = after.streaks(today: today)
@@ -647,6 +665,11 @@ final class HabitStore {
             if afterState == .partial && before.state != .partial {
                 toast = UndoToast(message: String(localized: "\(habit.name) logged"), action: .removeLogs(action))
             }
+        }
+
+        // DV-15: a tap that adds an amount says how much, and Undo removes only that tap.
+        if let added, let measure = after.rules.version(on: day).tracking.measure {
+            toast = UndoToast(message: Wording.tapAdded(added, measure: measure, habit: habit.name), action: .removeLogs(action))
         }
 
         let version = after.rules.version(on: day)

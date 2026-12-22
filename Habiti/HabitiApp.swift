@@ -69,6 +69,12 @@ final class AppEnvironment {
         }
     }
 
+    /// Whether this open starts with the welcome: not on the very first launch, which shows onboarding,
+    /// and not when a notification or a link opened the app (LCH-02).
+    var showsWelcome: Bool {
+        (settings.onboardingDone || !store.allHabits().isEmpty) && !shell.openedFromNotification
+    }
+
     /// Deletes every habit, setting and background image on this device, and goes back to onboarding
     /// (SET-01, FD9).
     func deleteAllData() {
@@ -95,8 +101,24 @@ final class AppEnvironment {
     }
 }
 
+/// Tells the app how it was opened before anything is drawn, so that the welcome doesn't flash up when a
+/// notification or a widget opens it (LCH-02).
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if options.notificationResponse != nil || !options.urlContexts.isEmpty {
+            AppEnvironment.shared.shell.openedFromNotification = true
+        }
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
+    }
+}
+
 @main
 struct HabitiApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let environment = AppEnvironment.shared
     @Environment(\.scenePhase) private var scenePhase
 

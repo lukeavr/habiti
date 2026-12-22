@@ -65,6 +65,12 @@ extension AccentPreset {
 
 extension RGBColor {
     var uiColor: UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
+
+    init(_ color: UIColor) {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        color.getRed(&red, green: &green, blue: &blue, alpha: nil)
+        self.init(red: min(max(red, 0), 1), green: min(max(green, 0), 1), blue: min(max(blue, 0), 1))
+    }
 }
 
 /// How Habiti looks: Light or Dark, the accent colour and the background (spec 4.17 and 4.18).
@@ -148,6 +154,16 @@ final class Appearance {
         setIcon(preset)
     }
 
+    /// Puts back the mode and preset of a backup. The wallpaper and Match background belong to this
+    /// device, so they stay as they are (BAK-03).
+    func restore(mode: AppearanceMode, preset: AccentPreset) {
+        self.mode = mode
+        guard preset != self.preset else { return }
+        self.preset = preset
+        defaults.set(preset.rawValue, forKey: Keys.accent)
+        setIcon(preset)
+    }
+
     func chooseMatchBackground() {
         guard usesWallpaper else { return }
         matchesBackground = true
@@ -159,6 +175,19 @@ final class Appearance {
     var accentUIColor: UIColor {
         guard matchesBackground && usesWallpaper else { return preset.uiColor }
         return matchedUIColor
+    }
+
+    /// The accent for small text straight on the background, such as the line under the heading on
+    /// Habits: a darker shade of it (lighter in Dark mode) where the accent itself is hard to read
+    /// (NAV-08).
+    var textAccent: Color {
+        let plan = showsWallpaper ? details?.plan : nil
+        func shade(_ style: UIUserInterfaceStyle, on background: RGBColor) -> UIColor {
+            RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))).readable(on: background).uiColor
+        }
+        let light = shade(.light, on: plan?.lightBackground ?? .white)
+        let dark = shade(.dark, on: plan?.darkBackground ?? .black)
+        return Color(uiColor: UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 
     /// The colour matched to the current image. An almost grey image gives Graphite.

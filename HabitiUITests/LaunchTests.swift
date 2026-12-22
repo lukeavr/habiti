@@ -263,7 +263,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected)
 
         // The tab, not the sub-page's back button, which is also labelled Settings.
-        app.tabBars.buttons["Settings"].firstMatch.tap()
+        element(app, "tab.settings").tap()
         sleep(1)
         screenshot(app, "43 Back to Settings on the same sub-page")
         XCTAssertTrue(build.waitForExistence(timeout: 5))
@@ -480,7 +480,7 @@ final class LaunchTests: XCTestCase {
             app.swipeDown()
             sleep(1)
             // Tapping the current tab goes back to now (NAV-01).
-            app.tabBars.buttons["Habits"].firstMatch.tap()
+            element(app, "tab.habits").tap()
             sleep(1)
             XCTAssertTrue(water.waitForExistence(timeout: 5))
             bringIntoView(app, water)
@@ -499,8 +499,9 @@ final class LaunchTests: XCTestCase {
     func testRowSwipeAfterOpeningQuietHours() throws {
         let app = launch(["-demoData"])
         XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+        // Tapping the current tab puts the current time in the middle, so the nearest stretch holds it.
+        element(app, "tab.habits").tap()
         sleep(2)
-        // Day view opens with the current time in the middle, so the nearest stretch holds it.
         let middle = app.frame.midY
         let quiet = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).allElementsBoundByIndex
             .min { abs($0.frame.midY - middle) < abs($1.frame.midY - middle) }

@@ -16,6 +16,9 @@ struct OnboardingView: View {
     @State private var step = Step.welcome
     @State private var name = ""
     @State private var editor: EditorTarget?
+    @State private var choosingBackup = false
+    /// After a restore only the reminders step is left (BAK-04, BR6).
+    @State private var restored = false
     @FocusState private var nameFocused: Bool
 
     private static let maximumNameLength = 30
@@ -35,7 +38,7 @@ struct OnboardingView: View {
             .animation(.snappy, value: step)
             .toolbar {
                 // ONB-01: a back button and a step counter on every step after the first.
-                if step != .welcome {
+                if step != .welcome && !restored {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back", systemImage: "chevron.backward") {
                             step = Step(rawValue: step.rawValue - 1) ?? .welcome
@@ -57,6 +60,10 @@ struct OnboardingView: View {
                     complete()
                 }
             }
+        }
+        .restoresBackup(isChoosing: $choosingBackup) {
+            restored = true
+            step = .reminders
         }
         .interactiveDismissDisabled()
     }
@@ -86,6 +93,14 @@ struct OnboardingView: View {
             .buttonStyle(.glassProminent)
             .controlSize(.large)
             .accessibilityIdentifier("onboarding.start")
+            Button {
+                choosingBackup = true
+            } label: {
+                Text("Restore from a backup").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .accessibilityIdentifier("onboarding.restore")
         }
     }
 
@@ -109,10 +124,10 @@ struct OnboardingView: View {
                 }
                 .onSubmit(saveName)
                 .accessibilityIdentifier("onboarding.name")
-            // ONB-02: the preview shows the greeting exactly as it will appear.
+            // ONB-02: the preview shows the words and style of the welcome (LCH-01).
             HStack {
                 Spacer()
-                GreetingCapsule(text: greetingPreview)
+                WelcomeArt(greeting: greetingPreview, size: 84)
                 Spacer()
             }
             .padding(.top, 8)
@@ -178,7 +193,7 @@ struct OnboardingView: View {
             Button {
                 Task {
                     await reminders.requestPermission()
-                    step = .firstHabit
+                    remindersDone()
                 }
             } label: {
                 Text("Turn on reminders").frame(maxWidth: .infinity)
@@ -188,7 +203,7 @@ struct OnboardingView: View {
             .accessibilityIdentifier("onboarding.remindersOn")
             Button {
                 // The Habits screen then shows the "Reminders are off" banner.
-                step = .firstHabit
+                remindersDone()
             } label: {
                 Text("Not now").frame(maxWidth: .infinity)
             }
@@ -244,6 +259,10 @@ struct OnboardingView: View {
         settings.userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         nameFocused = false
         step = .reminders
+    }
+
+    private func remindersDone() {
+        if restored { complete() } else { step = .firstHabit }
     }
 
     private func complete() {

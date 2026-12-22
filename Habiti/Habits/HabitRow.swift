@@ -17,6 +17,7 @@ struct HabitRow: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var dragOffset: CGFloat = 0
     @State private var celebration: (moment: FeedbackMoment, start: Date)?
     @State private var showPause = false
@@ -33,14 +34,24 @@ struct HabitRow: View {
         let fraction = quota.map { min(Double($0.doneCount) / Double(max($0.times, 1)), 1) } ?? rowFraction(progress: progress, measure: measure)
         let editable = LoggingWindow.canLog(day, today: today)
 
+        let trailing = trailingText(progress: progress, measure: measure, quota: quota)
+
         HStack(spacing: 12) {
             HabitIconView(icon: habit.icon)
-            Text(habit.name)
-                .font(.body.weight(.medium))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let trailing = trailingText(progress: progress, measure: measure, quota: quota) {
+            // At accessibility text sizes the row takes two lines, with the amount under the name (ACC-01).
+            VStack(alignment: .leading, spacing: 2) {
+                Text(habit.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                if typeSize.isAccessibilitySize, let trailing {
+                    Text(trailing)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !typeSize.isAccessibilitySize, let trailing {
                 Text(trailing)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -94,10 +105,19 @@ struct HabitRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(day == today ? "row.\(habit.name)" : "row.\(habit.name).\(day)")
         // Swipes are hard to discover with VoiceOver, so rows offer the same actions (spec 4.4).
-        .accessibilityAction(named: Text(rowDone ? "Undo" : "Complete")) { handle(rowDone ? .swipeRight : .tap, rowDone: rowDone) }
+        .accessibilityAction(named: mainAction(rowDone: rowDone, measure: measure)) { handle(rowDone ? .swipeRight : .tap, rowDone: rowDone) }
         .accessibilityAction(named: Text("Log amount")) { openLog(flatSlot, false) }
         .accessibilityAction(named: Text("Details")) { shell.habitsPath = [HabitRoute(habitID: habit.id)] }
         .accessibilityAction(named: Text("Edit habit")) { shell.editor = .edit(habit) }
+    }
+
+    /// What VoiceOver calls a tap: "Undo", "Add 1 minute" (DV-15) or "Complete".
+    private func mainAction(rowDone: Bool, measure: Measure?) -> Text {
+        if rowDone { return Text("Undo") }
+        if let measure, habit.tapBehaviour == .addAmount {
+            return Text("Add \(Wording.quantity(measure.tapAmount(habit.tapAmount), measure: measure))")
+        }
+        return Text("Complete")
     }
 
     private var flatSlot: WallClockTime? {
@@ -179,8 +199,10 @@ struct HabitRow: View {
             return
         }
         // DV-14: a swipe right on a completed row undoes its newest entry, like Undo on the toast,
-        // whatever the swipe setting. The row shows the undo arrow while it is swiped.
-        if gesture == .swipeRight && rowDone {
+        // whatever the swipe setting. The row shows the undo arrow while it is swiped. A tap that
+        // adds an amount does the same on a completed row (DV-15).
+        let addsAmount = habit.tapBehaviour == .addAmount && history.rules.version(on: day).tracking.isMeasured
+        if rowDone && (gesture == .swipeRight || addsAmount) {
             let undid = withAnimation(.snappy) {
                 store.undoLatestEntry(of: habit, day: day, slot: slot)
             }
@@ -192,6 +214,7 @@ struct HabitRow: View {
             progress: history.progress(on: day),
             slot: slot,
             tap: habit.tapBehaviour ?? settings.tapDefault,
+            tapAmount: habit.tapAmount,
             swipe: habit.swipeBehaviour ?? settings.swipeDefault,
             canUndoCompletion: store.canUndoCompletion(of: habit, day: day)
         )

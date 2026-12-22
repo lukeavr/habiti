@@ -149,7 +149,9 @@ struct HolidayPage: View {
     @Environment(HabitStore.self) private var store
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
 
-    @State private var from = Date.now
+    /// Noon today, like the earliest day the picker allows. The current time would be before it in the
+    /// morning.
+    @State private var from = LocalDay(date: .now).date
     @State private var until = LocalDay(date: .now).adding(days: 7).date
     @State private var keepGoing: Set<UUID> = []
 
@@ -245,7 +247,18 @@ struct LoggingPage: View {
             } header: {
                 Text("Tap and swipe")
             } footer: {
-                Text("Smart: a tap completes a simple habit and opens the log screen for a measured one. A habit can have its own choice in its edit sheet.")
+                Text("Smart: a tap completes a simple habit and opens the log screen for a measured one.")
+            }
+
+            Section {
+                NavigationLink {
+                    TapsByHabitPage()
+                } label: {
+                    LabeledContent("Taps by habit", value: customTaps == 0 ? String(localized: "None") : String(localized: "\(customTaps) custom taps"))
+                }
+                .accessibilityIdentifier("logging.taps")
+            } footer: {
+                Text("Give a measured habit its own tap, such as one that adds 1 minute.")
             }
 
             Section {
@@ -267,6 +280,11 @@ struct LoggingPage: View {
         }
         .navigationTitle("Logging")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// How many active measured habits have a tap of their own (SET-05).
+    private var customTaps: Int {
+        TapsByHabitPage.measured(habits, store: store).count { $0.habit.tapBehaviour != nil }
     }
 
     /// The units of measured habits, and any other unit whose chips were changed.
@@ -330,14 +348,14 @@ struct CalendarPage: View {
     }
 }
 
-/// Settings › iCloud sync, which arrives in M4.
+/// Settings › iCloud sync, which arrives in M4b.
 struct SyncPage: View {
     var body: some View {
         HabitiForm {
             Section {
                 LabeledContent("Status", value: String(localized: "Not syncing"))
             } footer: {
-                Text("Your habits are stored on this iPhone only. Syncing between your devices with iCloud arrives in the next milestone, M4. Until then, export your data now and then to keep a copy.")
+                Text("Your habits are stored on this iPhone only. Syncing between your devices with iCloud arrives in the next version of Habiti. Until then, make a backup now and then in Settings › Data.")
             }
         }
         .navigationTitle("iCloud sync")

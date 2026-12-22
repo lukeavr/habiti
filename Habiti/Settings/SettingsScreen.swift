@@ -55,7 +55,12 @@ struct SettingsScreen: View {
                 }
             }
             .clearsTabBar()
+            .safeAreaBar(edge: .top) {
+                ScreenHeading(title: String(localized: "Settings"), identifier: "settings.header")
+            }
+            // Still set, because it names the back button of the sub-pages.
             .navigationTitle("Settings")
+            .toolbarVisibility(.hidden, for: .navigationBar)
             .background(EdgeOnlyBackSwipe())
             .navigationDestination(for: SettingsPage.self) { page in
                 Group {
@@ -158,7 +163,7 @@ struct NotificationSettingsPage: View {
             Section {
                 LabeledContent("Remind me on", value: String(localized: "This device"))
             } footer: {
-                Text("Choosing which of your devices reminds you arrives with iCloud sync in M4.")
+                Text("Choosing which of your devices reminds you arrives with iCloud sync.")
             }
 
             Section("Snooze") {

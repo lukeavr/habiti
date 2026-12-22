@@ -211,11 +211,11 @@ final class ReminderScheduler: NSObject {
         return UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
     }
 
-    /// Habits whose tap opens the log screen get Log… instead of Done (spec 5.2).
+    /// Habits whose tap doesn't complete them get Log… instead of Done (spec 5.2).
     private func opensLog(_ habit: Habit, day: LocalDay) -> Bool {
         guard let settings else { return false }
         guard habit.rules.version(on: day).tracking.isMeasured else { return false }
-        return (habit.tapBehaviour ?? settings.tapDefault) == .smart
+        return (habit.tapBehaviour ?? settings.tapDefault) != .alwaysComplete
     }
 
     // MARK: Snooze

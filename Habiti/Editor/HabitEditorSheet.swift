@@ -249,6 +249,17 @@ struct HabitEditorSheet: View {
                 Text("App default").tag(TapBehaviour?.none)
                 Text("Smart").tag(TapBehaviour?.some(.smart))
                 Text("Always complete").tag(TapBehaviour?.some(.alwaysComplete))
+                // SET-05: only measured habits can add an amount.
+                if draft.tracking == .measured || draft.tapOverride == .addAmount {
+                    Text("Adds an amount").tag(TapBehaviour?.some(.addAmount))
+                }
+            }
+            .accessibilityIdentifier("editor.tap")
+            if draft.tapOverride == .addAmount, let measure = draft.trackingValue.measure {
+                TapAmountRow(amount: Binding(
+                    get: { measure.tapAmount(draft.tapAmount) },
+                    set: { draft.tapAmount = $0 }
+                ), measure: measure)
             }
             Picker("Swipe right", selection: $draft.swipeOverride) {
                 Text("App default").tag(SwipeBehaviour?.none)
@@ -258,7 +269,11 @@ struct HabitEditorSheet: View {
         } header: {
             Text("Tap and swipe")
         } footer: {
-            Text("Smart: a tap completes a simple habit and opens the log screen for a measured one.")
+            if draft.tapOverride == .addAmount, let measure = draft.trackingValue.measure {
+                TapAmountNote(name: draft.trimmedName, amount: measure.tapAmount(draft.tapAmount), measure: measure)
+            } else {
+                Text("Smart: a tap completes a simple habit and opens the log screen for a measured one.")
+            }
         }
     }
 
