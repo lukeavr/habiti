@@ -1,5 +1,10 @@
-# Test (spec 12.2): generates the Xcode project, builds the app and runs the launch smoke test
-# on the iOS Simulator. Needs no Apple account.
+# Test (spec 12.2): builds the app and tests it on the iOS Simulator. Needs no Apple account.
+#
+# - Every push to a pull request or to main gets the quick check: the data tests, and one screen test
+#   that opens the app.
+# - The full set of screen tests runs once, before a pull request is merged. Start it by hand with
+#   Actions > Test > Run workflow, on the pull request's branch and with the boxes left as they are.
+# - While fixing one screen, start it by hand with only that screen's test.
 name: Test
 
 on:
@@ -9,8 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run only these tests, separated by spaces, such as HabitiTests HabitiUITests/LaunchTests/testM3Views. Empty runs everything."
+        description: "Run only these tests, separated by spaces, such as HabitiTests HabitiUITests/LaunchTests/testM3Views. Empty runs the full set."
         default: ""
+      repeat:
+        description: "How many times to run each test. More than once helps to catch one that only fails sometimes."
+        default: "1"
 
 permissions:
   contents: read
@@ -21,7 +29,7 @@ concurrency:
 
 jobs:
   test:
-    name: Build and launch test
+    name: ${{ github.event_name != 'workflow_dispatch' && 'Quick check' || inputs.only && 'Chosen tests' || 'Full tests' }}
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -40,13 +48,9 @@ jobs:
         id: simulator
         run: echo "udid=$(scripts/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
 
-      - name: Boot the simulator
-        # Booting first keeps the first UI test from timing out on a cold simulator.
-        run: |
-          xcrun simctl boot "${{ steps.simulator.outputs.udid }}" || true
-          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
-
       - name: Build the app and the tests
+        # Built before the simulator starts, because a simulator that has just started keeps these small
+        # Macs so busy that building takes several times as long.
         run: |
           xcodebuild build-for-testing \
             -project Habiti.xcodeproj \
@@ -55,28 +59,41 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Boot the simulator
+        # Booting first keeps the first UI test from timing out on a cold simulator.
+        run: |
+          xcrun simctl boot "${{ steps.simulator.outputs.udid }}" || true
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+
       - name: Wait until the Mac is quiet
-        # Testing right after the build and the simulator's start made screen tests time out.
-        run: scripts/wait-until-quiet.sh
+        # Only for the full set, where a stall costs the most time.
+        if: github.event_name == 'workflow_dispatch' && !inputs.only
+        run: scripts/wait-until-quiet.sh 300
 
       - name: Run the tests
         env:
+          QUICK: ${{ github.event_name != 'workflow_dispatch' }}
           ONLY: ${{ inputs.only }}
+          REPEAT: ${{ inputs.repeat || '1' }}
         run: |
           set -o pipefail
+          if [ "$QUICK" = true ]; then ONLY="HabitiTests HabitiUITests/LaunchTests/testLaunchesToDayView"; fi
           only=()
           for test in $ONLY; do only+=("-only-testing:$test"); done
+          again=()
+          if [ "$REPEAT" -gt 1 ]; then again=(-test-iterations "$REPEAT"); fi
           scripts/watch-app.sh /tmp/test.log &
           trap "kill $!" EXIT
-          # Chosen tests run several times, to catch the ones that only fail sometimes.
-          again=()
-          if [ -n "$ONLY" ]; then again=(-test-iterations 8); fi
+          # A test that takes longer than 4 minutes has stalled. It fails there, and the rest still run.
           xcodebuild test-without-building \
             -project Habiti.xcodeproj \
             -scheme Habiti \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 240 \
+            -maximum-test-execution-time-allowance 240 \
             -resultBundlePath build/Test.xcresult \
             ${only[@]+"${only[@]}"} \
             ${again[@]+"${again[@]}"} \

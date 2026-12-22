@@ -24,7 +24,7 @@ to it.
 | Workflow | Runs | Does |
 | --- | --- | --- |
 | **Core tests** | Every push and pull request (Linux) | Runs the HabitiCore unit tests in about a minute. |
-| **Test** | Pushes to `main`, pull requests, or by hand (macOS, `xcode-27` runner) | Generates the Xcode project, builds the app and runs the app and screen tests on the iOS Simulator. |
+| **Test** | Pushes to `main`, pull requests, or by hand (macOS, `xcode-27` runner) | Builds the app and tests it on the iOS Simulator. Pushes and pull requests get a quick check: the data tests, and one test that opens the app. The full set of screen tests is started by hand, once, before a pull request is merged. |
 | **Sideload** | By hand, or a tag such as `m0-side1` (macOS) | Builds `Habiti-unsigned.ipa` for installing with Sideloadly. |
 
 None of them needs an Apple account. The Beta (TestFlight) workflow comes after enrolment in the
