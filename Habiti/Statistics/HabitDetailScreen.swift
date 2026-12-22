@@ -344,6 +344,14 @@ private struct HabitMonths: View {
     let habit: TrackedHabit
     let today: LocalDay
     @Environment(ShellState.self) private var shell
+    /// The month in view. Opens on the newest.
+    @State private var shown: CalendarMonth.ID?
+
+    init(habit: TrackedHabit, today: LocalDay) {
+        self.habit = habit
+        self.today = today
+        _shown = State(initialValue: CalendarMonth(today).id)
+    }
 
     private static let cellHeight: CGFloat = 30
     private static let spacing: CGFloat = 5
@@ -371,7 +379,7 @@ private struct HabitMonths: View {
         // Tall enough for a month of six weeks.
         .frame(height: 6 * (Self.cellHeight + Self.spacing) + 46)
         .scrollTargetBehavior(.viewAligned)
-        .defaultScrollAnchor(.trailing)
+        .scrollPosition(id: $shown, anchor: .trailing)
     }
 
     private func cell(_ day: LocalDay) -> some View {

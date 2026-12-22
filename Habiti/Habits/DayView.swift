@@ -140,6 +140,8 @@ struct DayView: View {
                         }
                         // Today fills the screen even with a few habits, so opening the app shows
                         // today, and its date in the header, instead of the end of yesterday (LCH-03).
+                        // The fixed size stops a slightly taller day from being squeezed to fit.
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: day == today ? viewport : nil, alignment: .top)
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.frame(in: .named(DayView.daysSpace)).minY

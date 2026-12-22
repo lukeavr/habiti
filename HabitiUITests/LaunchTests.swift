@@ -284,7 +284,12 @@ final class LaunchTests: XCTestCase {
         picker.buttons["Month"].tap()
         sleep(1)
         screenshot(app, "51 Month")
-        let day = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'overview.'")).element(boundBy: 3)
+        // The last day of last month is in view, a little above this month.
+        let calendar = Calendar(identifier: .gregorian)
+        let monthStart = calendar.dateInterval(of: .month, for: .now)!.start
+        let lastOfMonth = calendar.date(byAdding: .day, value: -1, to: monthStart)!
+        let parts = calendar.dateComponents([.year, .month, .day], from: lastOfMonth)
+        let day = element(app, String(format: "overview.%04d-%02d-%02d", parts.year!, parts.month!, parts.day!))
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         day.press(forDuration: 0.8)
         sleep(1)
@@ -296,9 +301,8 @@ final class LaunchTests: XCTestCase {
         picker.buttons["Year"].tap()
         sleep(1)
         screenshot(app, "53 Year")
-        // A tap on a day in the middle of last year's first month opens it in Day view.
-        let months = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'year.'"))
-        let month = months.element(boundBy: 0)
+        // A tap on a day in the middle of last month opens it in Day view.
+        let month = element(app, "year.\(parts.year!)-\(parts.month!)")
         XCTAssertTrue(month.waitForExistence(timeout: 5))
         month.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let today = element(app, "day.todayButton")
@@ -438,10 +442,16 @@ final class LaunchTests: XCTestCase {
     @MainActor
     func testM3Wallpaper() throws {
         for dark in [false, true] {
-            XCUIDevice.shared.appearance = dark ? .dark : .light
             let suffix = dark ? ", dark" : ""
             let app = launch(["-longHistory", "-sampleWallpaper"])
             XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+            if dark {
+                app.buttons["Settings"].firstMatch.tap()
+                openSetting(app, "appearance")
+                app.buttons["Dark"].firstMatch.tap()
+                back(app)
+                app.buttons["Habits"].firstMatch.tap()
+            }
             sleep(2)
             screenshot(app, "80 Wallpaper, Day" + suffix)
             app.segmentedControls["habits.period"].firstMatch.buttons["Month"].tap()
@@ -458,7 +468,6 @@ final class LaunchTests: XCTestCase {
             sleep(1)
             screenshot(app, "84 Wallpaper, Background" + suffix)
         }
-        XCUIDevice.shared.appearance = .light
     }
 
     @MainActor
