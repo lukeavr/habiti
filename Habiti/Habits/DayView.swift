@@ -196,7 +196,11 @@ struct DayView: View {
             // Days added above today, and heights worked out while scrolling up, don't move what is in view.
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .opacity(isSettled ? 1 : 0)
-            .task { await open(earliest: earliest, today: today, proxy: proxy) }
+            // Away from the screen the list can't be scrolled to a place, as after a restore in Settings.
+            .task(id: shell.selection == .habits) {
+                guard shell.selection == .habits else { return }
+                await open(earliest: earliest, today: today, proxy: proxy)
+            }
             .onChange(of: shell.dayRequest) {
                 guard isSettled else { return }
                 showRequestedDay(earliest: earliest, today: today, proxy: proxy)
@@ -266,6 +270,8 @@ struct DayView: View {
             showsEarlier = true
             await settle(on: today, proxy: proxy)
         }
+        // The user went to another screen meanwhile: it opens when they come back.
+        guard !Task.isCancelled else { return }
         isSettled = true
         shell.dayReady = true
     }

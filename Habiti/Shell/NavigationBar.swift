@@ -20,21 +20,23 @@ struct NavigationBar: View {
     @State private var disc: CGFloat = 1
     /// True while a finger moves the disc.
     @State private var isDragging = false
-    @State private var isPressed = false
+    /// The option under a finger that hasn't moved.
+    @State private var pressed: AppTab?
 
     var body: some View {
         // Two separate animations meet here: the bar's width and the disc's place. Each is worked out for
         // every frame on its own, so that neither changes the pace of the other.
         AnimatedValue(value: width) { width in
             AnimatedValue(value: disc) { disc in
-                NavigationBarContent(width: width, disc: disc, isLifted: isDragging || isPressed)
+                NavigationBarContent(width: width, disc: disc, isLifted: isDragging || pressed != nil)
                     .transaction { $0.animation = nil }
             }
         }
         .frame(width: width, height: Self.height)
-        .contentShape(.capsule)
-        .gesture(press)
-        .overlay { accessibilityTabs }
+        .overlay { options }
+        // A finger that moves takes the disc along. That cancels the tap on the option it started on.
+        .coordinateSpace(.named(Self.space))
+        .highPriorityGesture(drag)
         .onChange(of: selection, initial: true) { old, new in
             guard !isDragging else { return }
             let place = CGFloat(AppTab.screens.firstIndex(of: new) ?? 1)
@@ -46,13 +48,13 @@ struct NavigationBar: View {
         reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.2)
     }
 
-    /// A tap selects the option under the finger. A finger that starts on the bar and moves takes the
-    /// disc along, and selects the option where it lets go.
-    private var press: some Gesture {
-        DragGesture(minimumDistance: 0)
+    private static let space = "navigationBar"
+
+    /// A finger that starts on the bar and moves takes the disc along, and selects the option where it lets
+    /// go.
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .named(Self.space))
             .onChanged { value in
-                if !isPressed { withAnimation(.easeOut(duration: 0.15)) { isPressed = true } }
-                guard isDragging || abs(value.translation.width) > 8 else { return }
                 let place = min(max(place(at: value.location.x), 0), CGFloat(AppTab.screens.count - 1))
                 if isDragging {
                     disc = place
@@ -64,14 +66,12 @@ struct NavigationBar: View {
             .onEnded { value in
                 let index = min(max(Int(place(at: value.location.x).rounded()), 0), AppTab.screens.count - 1)
                 let tab = AppTab.screens[index]
-                let dragged = isDragging
                 withAnimation(discAnimation) {
                     isDragging = false
-                    isPressed = false
                     disc = CGFloat(index)
                 }
                 // Letting the disc go where it started isn't a tap on the option.
-                if !dragged || tab != selection { select(tab) }
+                if tab != selection { select(tab) }
             }
     }
 
@@ -80,28 +80,43 @@ struct NavigationBar: View {
         (x - NavigationBarContent.firstCentre) / NavigationBarContent.step(width: width)
     }
 
-    /// What VoiceOver and the screen tests see: three tabs over the whole bar.
-    private var accessibilityTabs: some View {
+    /// The three options that are tapped, and that VoiceOver reads as tabs. Together they cover the whole bar.
+    private var options: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.screens, id: \.self) { tab in
-                Color.clear
-                    .contentShape(.rect)
-                    .accessibilityElement()
-                    .accessibilityLabel(Text(tab.title))
-                    .accessibilityAddTraits(tab == selection ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("tab.\(tab)")
-                    .accessibilityAction { select(tab) }
-                    // At large text sizes, holding an option shows it large in the middle of the screen, as
-                    // Apple's bar does.
-                    .accessibilityShowsLargeContentViewer {
-                        Label { Text(tab.title) } icon: { Image(systemName: tab.symbol) }
+                Button {
+                    select(tab)
+                } label: {
+                    Color.clear.contentShape(.rect)
+                }
+                .buttonStyle(PressReporting { isPressed in
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        if isPressed { pressed = tab } else if pressed == tab { pressed = nil }
                     }
+                })
+                .accessibilityLabel(Text(tab.title))
+                .accessibilityAddTraits(tab == selection ? .isSelected : [])
+                .accessibilityIdentifier("tab.\(tab)")
+                // At large text sizes, holding an option shows it large in the middle of the screen, as
+                // Apple's bar does.
+                .accessibilityShowsLargeContentViewer {
+                    Label { Text(tab.title) } icon: { Image(systemName: tab.symbol) }
+                }
             }
         }
-        .allowsHitTesting(false)
+        .clipShape(.capsule)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
         .accessibilityIdentifier("navigationBar")
+    }
+}
+
+/// Draws nothing itself, and says when the button is held down.
+private struct PressReporting: ButtonStyle {
+    let changed: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, isPressed in changed(isPressed) }
     }
 }
 
