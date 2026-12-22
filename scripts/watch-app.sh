@@ -8,16 +8,19 @@ last=""
 while sleep 5; do
   line=$(grep "^    t = " "$log" 2>/dev/null | tail -1)
   pid=$(pgrep -x Habiti | tail -1)
-  if [ -n "$pid" ] && [ "$line" = "$last" ] && [[ "$line" == *"Checking existence"* || "$line" == *"Find the"* ]]; then
+  if [ -n "$pid" ] && [ "$line" = "$last" ]; then
     waiting=$((waiting + 1))
   else
     waiting=0
   fi
   last=$line
-  if [ "$waiting" -eq 3 ]; then
+  # Only while a test is running: between tests the last step says "Tear Down".
+  if [[ "$line" == *"Tear Down"* ]]; then waiting=0; fi
+  if [ "$waiting" -eq 4 ]; then
     echo "APP-SAMPLE $(ps -o %cpu= -p "$pid")% CPU, $line"
     sample "$pid" 2 -mayDie -file /tmp/sample.txt >/dev/null 2>&1
     head -c 90000 /tmp/sample.txt
+    top -l 1 -n 12 -o cpu -stats pid,command,cpu,mem,state | head -30
     echo "APP-SAMPLE-END"
   fi
 done
