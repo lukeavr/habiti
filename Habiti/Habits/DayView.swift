@@ -138,11 +138,11 @@ struct DayView: View {
                                 nowMoved: { dayStarts.now = $0 }
                             )
                         }
-                        // Today fills the screen even with a few habits, so opening the app shows
-                        // today, and its date in the header, instead of the end of yesterday (LCH-03).
                         .coordinateSpace(.named(DayView.daySpace))
                         // The fixed size stops a slightly taller day from being squeezed to fit.
                         .fixedSize(horizontal: false, vertical: true)
+                        // Today fills the screen even with a few habits, so opening the app shows
+                        // today, and its date in the header, instead of the end of yesterday (LCH-03).
                         .frame(minHeight: day == today ? viewport : nil, alignment: .top)
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.frame(in: .global).minY
