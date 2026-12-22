@@ -159,8 +159,16 @@ struct DayView: View {
                 // The scroll view starts just below the top bar.
                 proxy.frame(in: .global).minY
             } action: { top in
+                let start = dayStarts.starts[today]
+                let todayWasAtTop = start.map { abs($0 - dayStarts.visibleTop) < 4 } ?? false
                 dayStarts.visibleTop = top
-                updateDayInView()
+                if todayWasAtTop {
+                    // A banner came or went: today stays just below the top bar instead of under it.
+                    proxy.scrollTo(today, anchor: .top)
+                    land(on: today)
+                } else {
+                    updateDayInView()
+                }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
