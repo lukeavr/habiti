@@ -66,7 +66,7 @@ struct RestoreFlow: ViewModifier {
     private func read(_ data: Data) {
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<Backup, Backup.ReadError> in
-                do { return .success(try Backup.read(data)) } catch { return .failure(error) }
+                do throws(Backup.ReadError) { return .success(try Backup.read(data)) } catch { return .failure(error) }
             }.value
             switch result {
             case .success(let backup):
@@ -215,6 +215,7 @@ private struct RestorePreview: View {
             try? await Task.sleep(for: .milliseconds(100))
             do {
                 try store.restore(backup, appearance: appearance)
+                shell.restores += 1
                 onRestored()
                 phase = .done
             } catch {

@@ -397,6 +397,10 @@ private struct MonthHeatMap: View {
             .overlay {
                 Text(verbatim: "\(overview.day.day)")
                     .font(.subheadline.weight(.medium).monospacedDigit())
+                    .minimumScaleFactor(0.6)
+                    // The cells don't grow, so neither do the numbers past the point where two digits fit
+                    // (ACC-01). VoiceOver reads each day in full.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(numberColour(overview))
             }
             .overlay {

@@ -23,6 +23,8 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + arguments
         app.launch()
+        // The welcome covers the app until Day view is in place (LCH-01).
+        XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20))
         return app
     }
 

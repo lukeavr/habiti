@@ -7,6 +7,7 @@ import WidgetKit
 /// photograph it (M4-34): the Home Screen itself can't be tested as exactly.
 struct WidgetGallery: View {
     let writer: WidgetWriter
+    @Environment(Appearance.self) private var appearance
     @State private var snapshot: WidgetSnapshot?
     @State private var page = 0
 
@@ -25,7 +26,8 @@ struct WidgetGallery: View {
         }
         .padding(16)
         .background(Color(.systemGroupedBackground))
-        .task { snapshot = await writer.snapshot() }
+        // Again when the colour has been matched to the wallpaper.
+        .task(id: appearance.accentUIColor) { snapshot = await writer.snapshot() }
     }
 
     @ViewBuilder

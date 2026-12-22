@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-${{ github.ref }}-${{ inputs.device || 'iPhone' }}
+  group: test-${{ github.ref }}-${{ inputs.device }}-${{ inputs.only }}
   cancel-in-progress: true
 
 jobs:

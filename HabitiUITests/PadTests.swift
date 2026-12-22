@@ -37,7 +37,8 @@ final class PadTests: XCTestCase {
             app.launch()
             let picker = app.segmentedControls["habits.period"].firstMatch
             XCTAssertTrue(picker.waitForExistence(timeout: 20))
-            sleep(2)
+            XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20))
+            sleep(1)
             screenshot(app, "120 iPad \(name), Day")
             // IPD-01: the heading sits under the tab bar, and the + button is at the bottom right.
             let heading = element(app, "day.header.today")

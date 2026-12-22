@@ -75,11 +75,10 @@ struct WelcomeView: View {
                 Task {
                     try? await Task.sleep(for: .milliseconds(350))
                     held = true
-                    if ready { finish() }
                 }
             }
-            .onChange(of: ready) { _, ready in
-                if ready && held { finish() }
+            .onChange(of: ready && held) { _, done in
+                if done { finish() }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("welcome")

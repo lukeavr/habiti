@@ -49,6 +49,8 @@ final class ShellState {
     var overviewInView: OverviewPeriod?
     /// Whether Day view has settled on the day it opens on, so that the welcome can go (LCH-01).
     var dayReady = false
+    /// How many times the habits have been replaced by those of a backup.
+    var restores = 0
     /// Set when the app was opened from a notification or a link, so the welcome doesn't show (LCH-02).
     var openedFromNotification = false
     /// A log screen to open, from a reminder's Log… button (spec 5.2).

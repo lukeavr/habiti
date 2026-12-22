@@ -12,6 +12,8 @@ final class M4aScreenTests: XCTestCase {
         app.launchArguments = ["-uiTesting"] + arguments
         app.launch()
         XCTAssertTrue(element(app, "habits.period").waitForExistence(timeout: 20))
+        // The welcome covers the app until Day view is in place (LCH-01).
+        XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20))
         return app
     }
 

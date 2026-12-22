@@ -33,7 +33,8 @@ struct HabitsScreen: View {
             Group {
                 switch period {
                 case .day:
-                    DayView()
+                    // After a restore the days are all new, so Day view opens on today again.
+                    DayView().id(shell.restores)
                 case .week, .month, .year:
                     OverviewScreen(period: period)
                 }

@@ -76,7 +76,8 @@ struct ShortcutTests {
 
     @Test func theWidgetsShowTodayAndTheStreaks() async throws {
         let store = try TestStore.make()
-        let writer = WidgetWriter(store: store, appearance: TestStore.appearance())
+        let appearance = TestStore.appearance()
+        let writer = WidgetWriter(store: store, appearance: appearance)
         let empty = try #require(await writer.snapshot())
         #expect(empty.hasNoHabits)
 
@@ -95,6 +96,7 @@ struct ShortcutTests {
         #expect(snapshot.score(of: store.today)?.score == 0.5)
         // Tomorrow starts with nothing done.
         #expect(snapshot.days[1].doneCount == 0)
+        withExtendedLifetime(appearance) {}
     }
 
     // MARK: Links from the widgets

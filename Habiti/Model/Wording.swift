@@ -52,7 +52,8 @@ enum Wording {
 
     /// The heading on Day view: "Tuesday 22 Dec" (NAV-08). The short month keeps it on one line.
     static func dayHeading(_ day: LocalDay) -> String {
-        day.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        // The weekday and the date are formatted apart, so there is no comma between them in any region.
+        String(localized: "\(weekdayName(day.weekday)) \(day.date.formatted(.dateTime.day().month(.abbreviated)))")
     }
 
     /// "Monday 21 December".
@@ -62,7 +63,7 @@ enum Wording {
 
     /// A short date: "Mon 4 Jan".
     static func shortDate(_ day: LocalDay) -> String {
-        day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        String(localized: "\(shortWeekdayName(day.weekday)) \(day.date.formatted(.dateTime.day().month(.abbreviated)))")
     }
 
     static func weekdayName(_ weekday: Weekday) -> String {

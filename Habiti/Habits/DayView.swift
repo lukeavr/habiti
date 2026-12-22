@@ -88,7 +88,7 @@ struct DayView: View {
                 .buttonStyle(.glassProminent)
             }
             .accessibilityIdentifier("day.empty")
-            .onAppear { shell.dayReady = true }
+            .onAppear(perform: startAgain)
         } else if habits.allSatisfy({ !$0.isActive }) {
             ContentUnavailableView {
                 Label("All your habits are archived", systemImage: "archivebox")
@@ -100,10 +100,17 @@ struct DayView: View {
                 }
                 .buttonStyle(.glassProminent)
             }
-            .onAppear { shell.dayReady = true }
+            .onAppear(perform: startAgain)
         } else {
             timeline(today: today, now: now)
         }
+    }
+
+    /// With no habits to show there is no list. The next one opens on today, like a fresh open.
+    private func startAgain() {
+        showsEarlier = false
+        isSettled = false
+        shell.dayReady = true
     }
 
     private func timeline(today: LocalDay, now: WallClockTime) -> some View {
