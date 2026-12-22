@@ -444,6 +444,110 @@ final class LaunchTests: XCTestCase {
         screenshot(app, "75 First launch again")
     }
 
+    /// DV-14: a swipe right on a completed row undoes its newest entry, as Undo on the toast does.
+    /// Drink water is a measured habit, so the first swipe logs the glasses still needed.
+    @MainActor
+    func testSwipeUndoesCompletedRow() throws {
+        let app = launch(["-demoData"])
+        let water = element(app, "row.Drink water")
+        XCTAssertTrue(water.waitForExistence(timeout: 15))
+        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
+        bringIntoView(app, water)
+
+        swipeRowRight(app, water)
+        sleep(1)
+        screenshot(app, "40 Drink water completed by a swipe")
+        XCTAssertTrue(water.label.contains("8 of 8"), water.label)
+        sleep(4) // Let the undo toast go, so the swipe is the only way back.
+
+        swipeRowRight(app, water)
+        sleep(1)
+        screenshot(app, "41 Drink water undone by a swipe")
+        XCTAssertTrue(water.label.contains("3 of 8"), water.label)
+    }
+
+    /// NAV-04: a swipe on a row acts on the row, not the screen, after the row has scrolled out of
+    /// view and back.
+    @MainActor
+    func testRowSwipeAfterScrollingAway() throws {
+        let app = launch(["-demoData"])
+        let water = element(app, "row.Drink water")
+        XCTAssertTrue(water.waitForExistence(timeout: 15))
+        for round in 1...3 {
+            app.swipeDown()
+            app.swipeDown()
+            app.swipeDown()
+            sleep(1)
+            // Tapping the current tab goes back to now (NAV-01).
+            app.tabBars.buttons["Habits"].firstMatch.tap()
+            sleep(1)
+            XCTAssertTrue(water.waitForExistence(timeout: 5))
+            bringIntoView(app, water)
+            swipeRowRight(app, water)
+            sleep(1)
+            screenshot(app, "44 Swipe after scrolling away, round \(round)")
+            XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected, "Round \(round) changed screen")
+            XCTAssertTrue(water.label.contains(round % 2 == 1 ? "8 of 8" : "3 of 8"), "Round \(round): \(water.label)")
+            sleep(4) // Let the undo toast go.
+        }
+    }
+
+    /// NAV-04: the same, after opening the quiet hours that hold the current time. That moves the later
+    /// rows along the timeline, and iOS rebuilds them.
+    @MainActor
+    func testRowSwipeAfterOpeningQuietHours() throws {
+        let app = launch(["-demoData"])
+        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
+        sleep(2)
+        // Day view opens with the current time in the middle, so the nearest stretch holds it.
+        let middle = app.frame.midY
+        let quiet = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).allElementsBoundByIndex
+            .min { abs($0.frame.midY - middle) < abs($1.frame.midY - middle) }
+        let stretch = try XCTUnwrap(quiet)
+        let top = stretch.frame.minY
+        stretch.tap()
+        sleep(2)
+        screenshot(app, "45 Quiet hours opened")
+
+        // The first row below it. Late in the evening there may be none.
+        let rows = ["Walk", "Read", "Sleep by 11"].map { element(app, "row.\($0)") }
+        guard let row = rows.first(where: { $0.exists && $0.frame.minY > top }) else {
+            throw XCTSkip("No habit is due later today")
+        }
+        bringIntoView(app, row)
+        let before = row.label
+        swipeRowRight(app, row)
+        sleep(1)
+        screenshot(app, "46 Swiped a row below the opened quiet hours")
+        XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected, "The swipe changed screen")
+        XCTAssertNotEqual(row.label, before)
+    }
+
+    /// Scrolls until a row is clear of the top bar, the reminders banner and the tab bar.
+    @MainActor
+    private func bringIntoView(_ app: XCUIApplication, _ row: XCUIElement) {
+        let banner = element(app, "banner.reminders")
+        let top = max(element(app, "habits.period").frame.maxY, banner.exists ? banner.frame.maxY : 0) + 8
+        let bottom = app.frame.height * 0.8
+        for _ in 0..<6 {
+            let frame = row.frame
+            if frame.minY >= top && frame.maxY <= bottom { return }
+            let down = frame.minY < top
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.45 : 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.7 : 0.45)))
+            sleep(1)
+        }
+        XCTFail("Couldn't scroll the row into view")
+    }
+
+    /// A steady drag, like a finger, rather than XCTest's quick swipe.
+    @MainActor
+    private func swipeRowRight(_ app: XCUIApplication, _ row: XCUIElement) {
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.05)
+    }
+
     /// The frosted wallpaper with the matched accent, in Light and Dark mode (M3-13, M3-18).
     @MainActor
     func testM3Wallpaper() throws {
