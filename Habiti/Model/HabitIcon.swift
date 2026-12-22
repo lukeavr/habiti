@@ -41,14 +41,15 @@ enum HabitIcon: Equatable {
         (["run", "jog"], "figure.run"),
         (["stretch", "yoga"], "figure.flexibility"),
         (["sleep", "bed"], "bed.double.fill"),
-        (["gym", "lift", "weights", "workout"], "dumbbell.fill"),
+        (["gym", "lift", "weights", "workout", "training"], "dumbbell.fill"),
         (["swim"], "figure.pool.swim"),
         (["cycl", "bike"], "bicycle"),
         (["vitamin", "pill", "medic", "tablet"], "pills.fill"),
         (["teeth", "floss", "brush"], "mouth.fill"),
+        (["shave", "shaving", "beard"], "mustache.fill"),
         (["journal", "write", "diary"], "pencil.and.scribble"),
         (["study", "learn", "lesson"], "graduationcap.fill"),
-        (["language", "spanish", "french", "german"], "character.bubble.fill"),
+        (["language", "duolingo", "spanish", "french", "german"], "character.bubble.fill"),
         (["piano", "guitar", "music", "practi"], "music.note"),
         (["plant", "garden"], "leaf.fill"),
         (["cook", "meal"], "fork.knife"),
@@ -124,6 +125,7 @@ enum SymbolCatalogue {
         ("washer.fill", "laundry wash"), ("trash.fill", "rubbish bin"),
         ("bubbles.and.sparkles.fill", "clean wash"), ("shower.fill", "shower"),
         ("bathtub.fill", "bath"), ("comb.fill", "hair comb"),
+        ("mustache.fill", "shave beard"),
         ("tshirt.fill", "clothes"), ("bag.fill", "shopping"),
         ("cart.fill", "groceries shop"), ("creditcard.fill", "money card"),
         ("sterlingsign.circle.fill", "money pound save"), ("dollarsign.circle.fill", "money dollar save"),
@@ -158,8 +160,8 @@ enum SymbolCatalogue {
 /// Habits have no colour of their own in version 1, so this returns the app accent. Adding
 /// per-habit colours later means changing only this helper (FD1).
 enum HabitTint {
-    static func color(for habit: Habit?) -> Color {
-        .accentColor
+    @MainActor static func color(for habit: Habit?) -> Color {
+        .habitiAccent
     }
 }
 
@@ -174,7 +176,7 @@ struct HabitIconView: View {
             Image(systemName: name)
                 .font(.system(size: size, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.habitiAccent)
                 .frame(width: size * 1.5, height: size * 1.5)
                 .accessibilityHidden(true)
         case .emoji(let emoji):

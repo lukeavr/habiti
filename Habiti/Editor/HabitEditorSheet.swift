@@ -25,6 +25,13 @@ struct HabitEditorSheet: View {
             draft = new
         case .edit(let habit):
             draft = HabitDraft(habit: habit, today: today ?? LocalDay(date: .now))
+        case .restart(let habit):
+            let start = today ?? LocalDay(date: .now)
+            var restarted = HabitDraft(habit: habit, today: start)
+            restarted.start = start
+            restarted.endKind = .never
+            restarted.endDate = start.adding(days: 30)
+            draft = restarted
         }
         original = draft
         _draft = State(initialValue: draft)
@@ -35,11 +42,19 @@ struct HabitEditorSheet: View {
         return false
     }
 
+    private var title: LocalizedStringKey {
+        switch target {
+        case .new: return "New habit"
+        case .edit: return "Edit habit"
+        case .restart: return "Restart habit"
+        }
+    }
+
     private var hasChanges: Bool { draft != original }
 
     var body: some View {
         NavigationStack {
-            Form {
+            HabitiForm {
                 nameSection
                 scheduleSection
                 timesSection
@@ -53,7 +68,7 @@ struct HabitEditorSheet: View {
                     editOnlySection
                 }
             }
-            .navigationTitle(isEditing ? "Edit habit" : "New habit")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -351,6 +366,8 @@ struct HabitEditorSheet: View {
             store.create(from: draft)
         case .edit(let habit):
             store.update(habit, from: draft)
+        case .restart(let habit):
+            store.restart(habit, from: draft)
         }
         dismiss()
         onSaved()

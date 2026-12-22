@@ -31,7 +31,7 @@ struct PauseSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            HabitiForm {
                 Section {
                     Picker("Pause", selection: $mode) {
                         Text("Until I resume").tag(Mode.untilResumed)

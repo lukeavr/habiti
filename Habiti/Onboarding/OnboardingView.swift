@@ -68,7 +68,7 @@ struct OnboardingView: View {
             Spacer()
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 88))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.habitiAccent)
                 .symbolEffect(.bounce, value: step)
             Text("Welcome to Habiti")
                 .font(.largeTitle.weight(.bold))
@@ -101,7 +101,7 @@ struct OnboardingView: View {
                 .submitLabel(.continue)
                 .focused($nameFocused)
                 .padding(14)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                .background(Color.habitiCard, in: .rect(cornerRadius: 14))
                 .onChange(of: name) { _, value in
                     if value.count > Self.maximumNameLength {
                         name = String(value.prefix(Self.maximumNameLength))
@@ -150,7 +150,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.accentColor)
+                        .fill(Color.habitiAccent)
                         .frame(width: 30, height: 30)
                         .overlay(Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.white))
                     VStack(alignment: .leading, spacing: 1) {
@@ -167,7 +167,7 @@ struct OnboardingView: View {
                 .background(Color(.tertiarySystemFill), in: .capsule)
             }
             .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .background(Color.habitiCard, in: .rect(cornerRadius: 20))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text("Example notification: Time to Meditate, with Done and Snooze buttons."))
             Text("Example notification")
@@ -217,7 +217,7 @@ struct OnboardingView: View {
                                 .foregroundStyle(.primary)
                         }
                         .frame(maxWidth: .infinity, minHeight: 96)
-                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+                        .background(Color.habitiCard, in: .rect(cornerRadius: 18))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("onboarding.suggestion.\(suggestion.rawValue)")

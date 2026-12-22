@@ -55,7 +55,7 @@ struct HabitRow: View {
             // Completed rows stay in place with a filled accent background (DV-05). Rows are
             // content, so they use solid backgrounds rather than glass (LG-1).
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(rowDone ? AnyShapeStyle(HabitTint.color(for: habit).opacity(0.22)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
+                .fill(rowDone ? AnyShapeStyle(HabitTint.color(for: habit).opacity(0.22)) : AnyShapeStyle(Color.habitiCard))
         }
         .contentShape(.rect(cornerRadius: 16))
         .overlay {
@@ -75,7 +75,7 @@ struct HabitRow: View {
             if dragOffset > 0 {
                 Image(systemName: rowDone ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.habitiAccent)
                     .opacity(min(dragOffset / Self.swipeThreshold, 1))
                     .padding(.leading, 12)
             }
@@ -87,6 +87,8 @@ struct HabitRow: View {
         .onChange(of: "\(rowDone)|\(fraction)|\(progress.total)|\(today)", initial: true) {
             registerSwipe(rowDone: rowDone)
         }
+        // A lazy list can hide and show the same row while scrolling, so it registers each time.
+        .onAppear { registerSwipe(rowDone: rowDone) }
         .onDisappear { shell.swipeArbiter.unregister(swipeID) }
         .contextMenu { menu(measure: measure) }
         .sheet(isPresented: $showPause) {
@@ -105,6 +107,7 @@ struct HabitRow: View {
         // Swipes are hard to discover with VoiceOver, so rows offer the same actions (spec 4.4).
         .accessibilityAction(named: Text(rowDone ? "Undo" : "Complete")) { handle(rowDone ? .swipeRight : .tap, rowDone: rowDone) }
         .accessibilityAction(named: Text("Log amount")) { openLog(flatSlot, false) }
+        .accessibilityAction(named: Text("Details")) { shell.habitsPath = [HabitRoute(habitID: habit.id)] }
         .accessibilityAction(named: Text("Edit habit")) { shell.editor = .edit(habit) }
     }
 
@@ -218,9 +221,12 @@ struct HabitRow: View {
         }
     }
 
-    /// The long-press menu (spec 4.9). Details arrives with Habit detail in M3.
+    /// The long-press menu (spec 4.9).
     @ViewBuilder
     private func menu(measure: Measure?) -> some View {
+        Button("Details", systemImage: "chart.bar") {
+            shell.habitsPath = [HabitRoute(habitID: habit.id)]
+        }
         Button("Edit habit", systemImage: "pencil") {
             shell.editor = .edit(habit)
         }
@@ -264,10 +270,10 @@ struct CompletionCircle: View {
                 .stroke(Color.secondary.opacity(0.35), lineWidth: 2.5)
             Circle()
                 .trim(from: 0, to: complete ? 1 : fraction)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(Color.habitiAccent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             if complete {
-                Circle().fill(Color.accentColor)
+                Circle().fill(Color.habitiAccent)
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 0.45, weight: .bold))
                     .foregroundStyle(.white)

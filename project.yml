@@ -22,7 +22,7 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
@@ -57,9 +57,27 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # The main icon is teal. The other seven are alternate icons, switched with the accent colour.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
       configs:
         Sideload:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: SIDELOAD
+
+  # Tests that need SwiftData, run inside the app on the simulator. The rules themselves are tested in
+  # HabitiCore, on Linux.
+  HabitiTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - HabitiTests
+    dependencies:
+      # HabitiCore comes with the app. Linking it here too would give two copies of its types.
+      - target: Habiti
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti.tests
+        GENERATE_INFOPLIST_FILE: YES
 
   HabitiUITests:
     type: bundle.ui-testing
@@ -79,12 +97,17 @@ schemes:
     build:
       targets:
         Habiti: all
+        HabitiTests: [test]
         HabitiUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
+      # Xcode films every screen test by default, which GitHub's small Macs can't keep up with. The
+      # tests save the screenshots they need themselves.
+      captureScreenshotsAutomatically: false
       targets:
+        - HabitiTests
         - HabitiUITests
     archive:
       config: Release

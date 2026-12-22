@@ -132,7 +132,7 @@ final class ReminderScheduler: NSObject {
         let habits = store.allHabits()
         let byID = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0) })
         let inputs = habits.map { habit in
-            ReminderHabit(id: habit.id, sortOrder: habit.sortOrder, history: habit.history, reminderOn: habit.reminderOn, isActive: habit.isActive)
+            ReminderHabit(id: habit.id, sortOrder: habit.sortOrder, history: store.history(of: habit), reminderOn: habit.reminderOn, isActive: habit.isActive)
         }
         let histories = Dictionary(uniqueKeysWithValues: inputs.map { ($0.id, $0.history) })
         let clock = settings.clock

@@ -33,18 +33,20 @@ An `.ipa` is the file format for an iPhone app. It's a zip file with the app ins
 3. Drag `Habiti-unsigned.ipa` onto Sideloadly.
 4. Enter your **backup** Apple ID in **Apple account**. Never your main one.
 5. Press **Start**. Enter the Apple ID password, and the two-factor code if asked.
-6. When it says **Done**, the Habiti icon (a placeholder teal "H" for now) is on the Home
+6. When it says **Done**, the Habiti icon (a teal "H" made of heat-map tiles) is on the Home
    Screen.
 7. The first time only: on the iPhone, open **Settings › General › VPN & Device Management**, tap
    your Apple ID under **Developer App**, and tap **Trust**.
 8. Open Habiti. You should see the Habits screen with today's date and the glass tab bar
-   (Statistics, Habits, Settings), and "Sideload build" at the bottom.
+   (Statistics, Habits, Settings).
 
 ## Things to know
 
 - **The app expires after 7 days.** It then won't open until you install it again with
   Sideloadly (same steps). Your data is kept as long as you install over it and don't delete it.
 - **Updates:** install a newer .ipa the same way. It replaces the old app and keeps your data.
+- **Before a bigger update**, make a copy of your data first: **Settings › Data › Export to CSV** in
+  Habiti (from M3), and save the zip to Files.
 - **No iCloud sync** in sideload builds. Data stays on the phone. Sync arrives with TestFlight
   builds, after enrolment.
 - **Free Apple ID limits:** at most 3 sideloaded apps at once and 10 new app IDs a week.

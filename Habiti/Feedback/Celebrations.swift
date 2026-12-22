@@ -81,13 +81,13 @@ struct RingBurst: View {
                 let radius = (large ? 3.2 : 2.6) * (1 - t * 0.5)
                 let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
                 context.opacity = 1 - t
-                context.fill(Path(ellipseIn: rect), with: .color(index.isMultiple(of: 3) ? Color.accentColor.opacity(0.55) : .accentColor))
+                context.fill(Path(ellipseIn: rect), with: .color(index.isMultiple(of: 3) ? Color.habitiAccent.opacity(0.55) : Color.habitiAccent))
             }
             if large && !reduceMotion {
                 // A soft halo for the perfect day.
                 let halo = 14 + eased * 30
                 context.opacity = (1 - t) * 0.35
-                context.stroke(Path(ellipseIn: CGRect(x: centre.x - halo, y: centre.y - halo, width: halo * 2, height: halo * 2)), with: .color(.accentColor), lineWidth: 2)
+                context.stroke(Path(ellipseIn: CGRect(x: centre.x - halo, y: centre.y - halo, width: halo * 2, height: halo * 2)), with: .color(Color.habitiAccent), lineWidth: 2)
             }
         }
         .frame(width: 120, height: 120)
@@ -106,14 +106,14 @@ struct GlassRipple: View {
             ZStack {
                 if reduceMotion {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.18 * (1 - elapsed / 0.85)))
+                        .fill(Color.habitiAccent.opacity(0.18 * (1 - elapsed / 0.85)))
                 } else {
                     ForEach(0..<3, id: \.self) { ring in
                         let start = 0.05 + Double(ring) * 0.16
                         let t = max(0, min((elapsed - start) / 0.55, 1))
                         if elapsed >= start {
                             Ellipse()
-                                .stroke(Color.accentColor.opacity((1 - t) * 0.7), lineWidth: 2)
+                                .stroke(Color.habitiAccent.opacity((1 - t) * 0.7), lineWidth: 2)
                                 .frame(width: 30 + t * size.width * 0.9, height: 10 + t * size.height * 1.1)
                         }
                     }
@@ -121,7 +121,7 @@ struct GlassRipple: View {
                 let starT = max(0, min((elapsed - 0.45) / 0.25, 1))
                 Image(systemName: "star.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.habitiAccent)
                     .scaleEffect(reduceMotion ? 1 : 0.4 + starT * 0.6)
                     .opacity(elapsed < 0.45 ? 0 : (elapsed > 0.7 ? max(0, 1 - (elapsed - 0.7) / 0.15) : 1))
                     .position(x: size.width - 10, y: 6)
@@ -156,7 +156,7 @@ struct MilestoneCelebrationView: View {
                 Color(.systemBackground)
                 Wave(level: rise)
                     .fill(LinearGradient(
-                        colors: [Color.accentColor.opacity(0.65), Color.accentColor],
+                        colors: [Color.habitiAccent.opacity(0.65), Color.habitiAccent],
                         startPoint: .top,
                         endPoint: .bottom
                     ))

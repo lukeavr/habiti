@@ -45,10 +45,10 @@ struct IconPicker: View {
                                 Image(systemName: entry.name)
                                     .font(.title2)
                                     .symbolRenderingMode(.hierarchical)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.habitiAccent)
                                     .frame(width: 52, height: 52)
                                     .background(
-                                        selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemGroupedBackground),
+                                        selected ? Color.habitiAccent.opacity(0.2) : Color.habitiCard,
                                         in: .rect(cornerRadius: 12)
                                     )
                             }
@@ -65,7 +65,7 @@ struct IconPicker: View {
                         .foregroundStyle(.secondary)
                     EmojiField(text: $emoji)
                         .frame(width: 96, height: 96)
-                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                        .background(Color.habitiCard, in: .rect(cornerRadius: 20))
                     Spacer()
                 }
                 .padding(.top, 24)
@@ -76,7 +76,7 @@ struct IconPicker: View {
                 }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .habitiBackground(list: true, grouped: true)
         .navigationTitle("Icon")
         .navigationBarTitleDisplayMode(.inline)
     }

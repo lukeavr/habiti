@@ -104,7 +104,7 @@ struct LogSheet: View {
                     .stroke(Color.secondary.opacity(0.2), lineWidth: 10)
                 Circle()
                     .trim(from: 0, to: measure.target > 0 ? min(max(total / measure.target, 0), 1) : 0)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .stroke(Color.habitiAccent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.snappy, value: total)
                 VStack(spacing: 2) {
@@ -197,7 +197,7 @@ struct LogSheet: View {
             Toggle("Done", isOn: $done)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                .background(Color.habitiCard, in: .rect(cornerRadius: 14))
         }
         .sensoryFeedback(.selection, trigger: done)
     }
@@ -213,7 +213,7 @@ struct LogSheet: View {
                 .lineLimit(3...6)
                 .focused($noteFocused)
                 .padding(12)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                .background(Color.habitiCard, in: .rect(cornerRadius: 14))
                 .accessibilityIdentifier("log.note")
         }
     }
@@ -240,7 +240,7 @@ struct ChipsEditor: View {
     @State private var newAmount: Double?
 
     var body: some View {
-        List {
+        HabitiForm {
             Section {
                 ForEach(settings.chips(forUnit: unit), id: \.self) { amount in
                     Text("+\(Wording.amount(amount)) \(unit)")

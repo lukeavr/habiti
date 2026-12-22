@@ -1,0 +1,314 @@
+import Foundation
+import HabitiCore
+import SwiftData
+import Testing
+@testable import Habiti
+
+/// Tests of the stored data: the upgrade from M2, import and undo, Holiday mode, archiving and export.
+@MainActor
+@Suite(.serialized)
+struct StoreTests {
+    /// A context doesn't keep its container alive, so the containers are kept until the tests end.
+    private static var containers: [ModelContainer] = []
+
+    private func makeStore() throws -> HabitStore {
+        let configuration = ModelConfiguration(UUID().uuidString, schema: Schema(versionedSchema: HabitiSchemaV3.self), isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try Persistence.open(configuration)
+        Self.containers.append(container)
+        let suite = "habiti.tests.\(UUID().uuidString)"
+        let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        let store = HabitStore(context: container.mainContext, settings: settings)
+        store.feedback = SilentFeedback()
+        return store
+    }
+
+    private func addHabit(_ store: HabitStore, _ name: String, from start: LocalDay, measured: Bool = false) -> Habit {
+        var draft = HabitDraft(today: store.today)
+        draft.name = name
+        draft.start = start
+        if measured {
+            draft.tracking = .measured
+            draft.unitSingular = "glass"
+            draft.unitPlural = "glasses"
+            draft.target = 8
+        }
+        return store.create(from: draft)
+    }
+
+    /// A small export: Teeth every day for 10 days up to yesterday, and Drink Water for 20 days.
+    private func export(today: LocalDay, teethDays: ClosedRange<Int> = 1...10) -> Data {
+        var lines = ["Habit;Date;Total log;Unit;Status;Habit ID"]
+        for back in teethDays.reversed() {
+            lines.append("Teeth;\(today.adding(days: -back));2;min;Completed;TEETH")
+        }
+        for back in (1...20).reversed() {
+            lines.append("Drink Water;\(today.adding(days: -back));8;rep;Completed;WATER")
+        }
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+
+    private func importer(_ store: HabitStore, _ data: Data) throws -> HabitifyImporter {
+        HabitifyImporter(fileName: "export.csv", file: try HabitifyFile.read(data, today: store.today), store: store)
+    }
+
+    // MARK: Upgrading
+
+    /// Data saved by M2 opens in M3 with nothing lost.
+    @Test func upgradesFromM2() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Habiti.store")
+        let id = UUID()
+        do {
+            let schema = Schema(versionedSchema: HabitiSchemaV2.self)
+            let old = try ModelContainer(for: schema, configurations: ModelConfiguration("Habiti", schema: schema, url: url, cloudKitDatabase: .none))
+            let context = ModelContext(old)
+            let habit = HabitiSchemaV2.Habit(id: id, name: "Read", icon: "sf:book.fill", sortOrder: 0, startDay: 20_000)
+            context.insert(habit)
+            let version = HabitiSchemaV2.ScheduleVersion()
+            version.effectiveFromDay = 20_000
+            context.insert(version)
+            version.habit = habit
+            let log = HabitiSchemaV2.CompletionLog()
+            log.day = 20_001
+            log.note = "Chapter 1"
+            context.insert(log)
+            log.habit = habit
+            try context.save()
+        }
+        let container = try Persistence.open(ModelConfiguration("Habiti", schema: Schema(versionedSchema: HabitiSchemaV3.self), url: url, cloudKitDatabase: .none))
+        let habits = try container.mainContext.fetch(FetchDescriptor<Habit>())
+        #expect(habits.map(\.id) == [id])
+        #expect(habits.first?.logs?.first?.note == "Chapter 1")
+        #expect(habits.first?.versions?.count == 1)
+        #expect(habits.first?.habitifyID == nil)
+    }
+
+    // MARK: Import (M3-16, M3-21, M3-23, M3-24)
+
+    @Test func importsThenAddsNothingThenUndoes() async throws {
+        let store = try makeStore()
+        let data = export(today: store.today, teethDays: 1...30)
+        let first = try importer(store, data)
+        #expect(first.canImport)
+        await first.run()
+        #expect(first.phase == .finished(habits: 2, days: 50))
+
+        let teeth = try #require(store.allHabits().first { $0.name == "Teeth" })
+        #expect(teeth.icon == "sf:mouth.fill")
+        #expect(store.history(of: teeth).streaks(today: store.today).currentPerfect == 30)
+        #expect(teeth.isImported(store.today.adding(days: -1)))
+        // Milestones already passed aren't celebrated (IMP-24).
+        #expect(store.celebrations.isEmpty)
+
+        let again = try importer(store, data)
+        await again.run()
+        #expect(again.phase == .finished(habits: 0, days: 0))
+        #expect(store.allHabits().count == 2)
+
+        store.undoLastImport()
+        #expect(store.allHabits().isEmpty)
+        #expect(store.lastImport == nil)
+        #expect(try store.context.fetchCount(FetchDescriptor<CompletionLog>()) == 0)
+    }
+
+    @Test func addsNewDaysFromALaterExport() async throws {
+        let store = try makeStore()
+        await (try importer(store, export(today: store.today, teethDays: 6...10))).run()
+        let later = try importer(store, export(today: store.today, teethDays: 1...10))
+        await later.run()
+        #expect(later.phase == .finished(habits: 1, days: 5))
+        let teeth = try #require(store.allHabits().first { $0.name == "Teeth" })
+        #expect(store.history(of: teeth).streaks(today: store.today).currentPerfect == 10)
+
+        // Undoing the later import leaves the first one alone.
+        store.undoLastImport()
+        #expect(store.allHabits().count == 2)
+        #expect(store.history(of: teeth).logsByDay.count == 5)
+    }
+
+    @Test func addsToAnExistingHabitAndRestoresItsStart() async throws {
+        let store = try makeStore()
+        let start = store.today.adding(days: -5)
+        let water = addHabit(store, "Drink water", from: start, measured: true)
+        store.saveLog(for: water, day: store.today, newTotal: 3, done: nil, slot: nil, note: "")
+        let before = store.history(of: water).progress(on: store.today).total
+
+        let preview = try importer(store, export(today: store.today))
+        let item = try #require(preview.items.first { $0.source.name == "Drink Water" })
+        #expect(item.target?.id == water.id)
+        await preview.run()
+
+        #expect(store.allHabits().count == 2)
+        #expect(LocalDay(number: water.startDay) == store.today.adding(days: -20))
+        #expect(water.isImported(store.today.adding(days: -6)))
+        #expect(!water.isImported(start))
+        #expect(store.history(of: water).progress(on: store.today).total == before)
+
+        store.undoLastImport()
+        #expect(store.allHabits().map(\.id) == [water.id])
+        #expect(LocalDay(number: water.startDay) == start)
+        #expect(water.versions?.count == 1)
+        #expect(!water.isImported(store.today.adding(days: -6)))
+        #expect(store.history(of: water).progress(on: store.today).total == before)
+    }
+
+    @Test func needsATargetWhenNothingWasCompleted() throws {
+        let store = try makeStore()
+        let data = Data("Habit,Date,Total log,Unit,Status,Habit ID\nWater,\(store.today.adding(days: -1)),2,rep,Failed,W\n".utf8)
+        let preview = try importer(store, data)
+        #expect(preview.habitsNeedingTarget == 1)
+        #expect(!preview.canImport)
+        preview.items[0].draft.target = 3
+        preview.items[0].hasTarget = true
+        #expect(preview.canImport)
+        preview.items[0].hasTarget = false
+        preview.items[0].included = false
+        #expect(!preview.canImport)
+    }
+
+    /// Imported days are read-only (IMP-20).
+    @Test func importedDaysCannotBeChanged() async throws {
+        let store = try makeStore()
+        await (try importer(store, export(today: store.today))).run()
+        let teeth = try #require(store.allHabits().first { $0.name == "Teeth" })
+        let yesterday = store.today.adding(days: -1)
+        store.saveLog(for: teeth, day: yesterday, newTotal: 9, done: nil, slot: nil, note: "")
+        #expect(store.history(of: teeth).progress(on: yesterday).total == 2)
+    }
+
+    // MARK: Holiday mode (M3-08)
+
+    @Test func holidayLeavesOnlyKeptHabitsDue() throws {
+        let store = try makeStore()
+        let today = store.today
+        let water = addHabit(store, "Drink water", from: today)
+        let read = addHabit(store, "Read", from: today)
+        store.setHoliday(from: today.adding(days: 1), until: today.adding(days: 7), keepGoing: [water.id])
+
+        for offset in 1...7 {
+            #expect(water.rules.isDue(on: today.adding(days: offset)))
+            #expect(!read.rules.isDue(on: today.adding(days: offset)))
+        }
+        #expect(read.rules.isDue(on: today))
+        #expect(read.rules.isDue(on: today.adding(days: 8)))
+        #expect(store.keepsGoing(water) && !store.keepsGoing(read))
+
+        // Moving it to start today, and swapping which habit keeps going.
+        store.setHoliday(from: today, until: today.adding(days: 3), keepGoing: [read.id])
+        #expect(!water.rules.isDue(on: today))
+        #expect(read.rules.isDue(on: today))
+        #expect(water.rules.isDue(on: today.adding(days: 4)))
+
+        store.endHoliday()
+        #expect(store.holiday == nil)
+        #expect(water.rules.isDue(on: today))
+    }
+
+    // MARK: Archive and restart
+
+    @Test func restoringPausesTheTimeInArchived() throws {
+        let store = try makeStore()
+        let today = store.today
+        let read = addHabit(store, "Read", from: today.adding(days: -10))
+        read.archivedAt = today.adding(days: -4).date
+        read.archivedReason = "archived"
+        store.save()
+        store.unarchive(read)
+        #expect(read.rules.isDue(on: today.adding(days: -5)))
+        #expect(!read.rules.isDue(on: today.adding(days: -4)))
+        #expect(!read.rules.isDue(on: today.adding(days: -1)))
+        #expect(read.rules.isDue(on: today))
+    }
+
+    @Test func restartKeepsTheHistoryOfAnEndedHabit() throws {
+        let store = try makeStore()
+        let today = store.today
+        let read = addHabit(store, "Read", from: today.adding(days: -20))
+        read.setEnd(.onDate(today.adding(days: -10)))
+        store.save()
+        store.archiveEndedHabits()
+        #expect(read.archivedReason == "ended")
+
+        var draft = HabitDraft(habit: read, today: today)
+        draft.start = today
+        draft.endKind = .never
+        store.restart(read, from: draft)
+        #expect(read.isActive)
+        #expect(read.rules.isDue(on: today.adding(days: -10)))
+        #expect(!read.rules.isDue(on: today.adding(days: -9)))
+        #expect(!read.rules.isDue(on: today.adding(days: -1)))
+        #expect(read.rules.isDue(on: today))
+    }
+
+    // MARK: Export and delete (M3-10, M3-11)
+
+    @Test func exportsAZipWithTwoFiles() async throws {
+        let store = try makeStore()
+        await (try importer(store, export(today: store.today))).run()
+        let read = addHabit(store, "Read; \"slowly\"", from: store.today)
+        store.saveLog(for: read, day: store.today, newTotal: nil, done: true, slot: nil, note: "Chapter 1")
+
+        let zip = try DataExport.makeZip(store: store)
+        let data = try Data(contentsOf: zip)
+        #expect(data.prefix(2) == Data("PK".utf8))
+        // File names are stored as plain text in a zip.
+        #expect(data.range(of: Data("habits.csv".utf8)) != nil)
+        #expect(data.range(of: Data("logs.csv".utf8)) != nil)
+
+        let logs = DataExport.logsCSV(store.allHabits()).split(separator: "\r\n")
+        #expect(logs.count == 32)
+        #expect(logs.last?.contains("\"Read; \"\"slowly\"\"\"") == true)
+        #expect(logs[1].hasPrefix(store.today.adding(days: -20).description))
+    }
+
+    @Test func deleteAllLeavesNothingBehind() async throws {
+        let store = try makeStore()
+        let water = addHabit(store, "Drink water", from: store.today)
+        store.setHoliday(from: store.today, until: store.today.adding(days: 3), keepGoing: [])
+        await (try importer(store, export(today: store.today))).run()
+        store.archive(water)
+        store.deleteAllHabits()
+        #expect(store.allHabits().isEmpty)
+        #expect(store.holiday == nil)
+        #expect(store.lastImport == nil)
+        #expect(try store.context.fetchCount(FetchDescriptor<CompletionLog>()) == 0)
+        #expect(try store.context.fetchCount(FetchDescriptor<Pause>()) == 0)
+    }
+
+    // MARK: Appearance (M3-13, M3-18)
+
+    @Test func backgroundIsFrostedAndMatched() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let appearance = Appearance(defaults: UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!, directory: folder)
+        appearance.useWallpaper(true)
+        try await appearance.setBackground(SampleWallpaper.data())
+        #expect(appearance.image != nil && appearance.frosted != nil)
+        appearance.chooseMatchBackground()
+        #expect(appearance.matchesBackground)
+        // Turning the wallpaper off deletes the image and brings back the preset (BG-07, MBG-01).
+        appearance.useWallpaper(false)
+        #expect(!appearance.matchesBackground)
+        #expect(appearance.image == nil)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    /// The layout and timeframe are still there after a relaunch (M3-04).
+    @Test func statisticsLayoutIsRemembered() {
+        let suite = "habiti.tests.\(UUID().uuidString)"
+        let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        settings.summaryCards.setHidden("partialStreak", true, available: SummaryCard.all)
+        settings.timeframe = .last90Days
+        let relaunched = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        #expect(!relaunched.summaryCards.visible(SummaryCard.all).contains("partialStreak"))
+        #expect(relaunched.timeframe == .last90Days)
+    }
+}
+
+/// Plays nothing.
+@MainActor
+private final class SilentFeedback: FeedbackPlaying {
+    func play(_ kind: FeedbackKind, settings: AppSettings) {}
+}
