@@ -53,21 +53,9 @@ jobs:
           set -o pipefail
           only=()
           for test in $ONLY; do only+=("-only-testing:$test"); done
-          # Temporary, to find why Settings sometimes stops responding: says what a busy app is doing.
-          (
-            count=0
-            while sleep 6; do
-              pid=$(pgrep -x Habiti | tail -1) || continue
-              cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
-              echo "BUSY $pid ${cpu:-0}"
-              if [ "${cpu:-0}" -gt 70 ]; then count=$((count + 1)); else count=0; fi
-              if [ "$count" -eq 3 ]; then
-                sample "$pid" 2 -mayDie -file /tmp/sample.txt >/dev/null 2>&1 || true
-                echo "SAMPLE-BEGIN"; head -c 60000 /tmp/sample.txt; echo "SAMPLE-END"
-              fi
-            done
-          ) &
+          scripts/watch-app.sh &
           trap "kill $!" EXIT
+          # Chosen tests run three times, to catch the ones that only fail sometimes.
           again=()
           if [ -n "$ONLY" ]; then again=(-test-iterations 3); fi
           xcodebuild test \
