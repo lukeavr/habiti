@@ -25,11 +25,14 @@ struct ScreenHeading<Accessory: View>: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier(identifier)
-                // Drawn over the line rather than in it, so that a button isn't taller than the text
-                // and the heading stays level with the other screens.
-                Color.clear
-                    .frame(width: 0, height: 0)
-                    .overlay(alignment: .trailing) { accessory.fixedSize() }
+                // Takes up width but no height, so that a button never covers the title or pushes it down,
+                // and the heading stays level with the other screens. Its text stops growing at the first
+                // accessibility size, to leave room for the title (ACC-01).
+                accessory
+                    .fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .frame(height: 0)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
             }
             if let summary {
                 Text(summary)

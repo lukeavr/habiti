@@ -117,9 +117,11 @@ final class AppEnvironment {
 
     /// Asks iOS to run the background refresh, which tops up reminders (NTF-02).
     static func scheduleRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 60 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        Task {
+            let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
+            request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 60 * 60)
+            try? await BGTaskScheduler.shared.submitTaskRequest(request)
+        }
     }
 }
 

@@ -36,7 +36,7 @@ final class FeedbackPlayer: FeedbackPlaying {
     private var engine: CHHapticEngine?
     private var engineRunning = false
     private var audioResources: [String: CHHapticAudioResourceID] = [:]
-    private var players: [String: AVAudioPlayer] = [:]
+    private let soundPlayer = SoundPlayer()
     private var patterns: [String: [String: Any]] = [:]
     private let selection = UISelectionFeedbackGenerator()
     private let softImpact = UIImpactFeedbackGenerator(style: .soft)
@@ -109,21 +109,8 @@ final class FeedbackPlayer: FeedbackPlaying {
             }
         }
         if sounds {
-            playSound(named: name)
+            soundPlayer.play(name)
         }
-    }
-
-    private func playSound(named name: String) {
-        if let player = players[name] {
-            player.currentTime = 0
-            player.play()
-            return
-        }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "wav"),
-              let player = try? AVAudioPlayer(contentsOf: url) else { return }
-        player.prepareToPlay()
-        players[name] = player
-        player.play()
     }
 
     // MARK: AHAP files
@@ -186,6 +173,24 @@ final class FeedbackPlayer: FeedbackPlaying {
         case "HapticSharpness": return CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(value))
         case "AudioVolume": return CHHapticEventParameter(parameterID: .audioVolume, value: Float(value))
         default: return nil
+        }
+    }
+}
+
+/// Plays sounds without haptics, away from the main thread: starting a sound makes iOS set up its audio,
+/// which can hold up the screen for a moment.
+private final class SoundPlayer: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "io.github.lukeavr.habiti.sounds", qos: .userInteractive)
+    /// Only used on `queue`.
+    private var players: [String: AVAudioPlayer] = [:]
+
+    func play(_ name: String) {
+        queue.async { [self] in
+            if players[name] == nil, let url = Bundle.main.url(forResource: name, withExtension: "wav") {
+                players[name] = try? AVAudioPlayer(contentsOf: url)
+            }
+            players[name]?.currentTime = 0
+            players[name]?.play()
         }
     }
 }

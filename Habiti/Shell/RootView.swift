@@ -195,7 +195,7 @@ struct RootView: View {
     @State private var tabBarBottom: CGFloat = 0
 
     /// How much room the screens leave at the bottom for the navigation bar.
-    static let barInset: CGFloat = 72
+    nonisolated static let barInset: CGFloat = 72
     /// The + button's size, the same height as the navigation bar.
     private static let addSize = NavigationBar.height
     /// The space between the navigation bar and the + button.

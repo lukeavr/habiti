@@ -192,6 +192,12 @@ struct DayView: View {
             } action: { height in
                 viewport = height
             }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
+                dayStarts.contentHeight = height
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting { dayStarts.isMoved = true }
+            }
             .defaultScrollAnchor(.top, for: .initialOffset)
             // Days added above today, and heights worked out while scrolling up, don't move what is in view.
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -227,10 +233,11 @@ struct DayView: View {
 
     static let nowID = "now"
     /// The coordinates of one day's content.
-    static let daySpace = "day"
+    nonisolated static let daySpace = "day"
 
     /// DV-07: back to now. From far away today isn't laid out yet, so it goes to the day first.
     private func scrollToNow(today: LocalDay, proxy: ScrollViewProxy) {
+        dayStarts.isMoved = true
         if (shell.dayInView ?? today).days(until: today) > 2 {
             proxy.scrollTo(today, anchor: .bottom)
             Task { @MainActor in
@@ -267,25 +274,44 @@ struct DayView: View {
             await settle(on: day, proxy: proxy)
         } else {
             await settle(on: today, proxy: proxy)
+            let height = dayStarts.contentHeight
             showsEarlier = true
-            await settle(on: today, proxy: proxy)
+            await settle(on: today, grownFrom: earliest < today ? height : nil, proxy: proxy)
         }
         // The user went to another screen meanwhile: it opens when they come back.
         guard !Task.isCancelled else { return }
         isSettled = true
         shell.dayReady = true
+        await hold(shell.dayInView ?? today, proxy: proxy)
+    }
+
+    /// Keeps the day in place for a second after the view has appeared, while the list still works out the
+    /// heights of the days above it. A finger on the list ends it.
+    private func hold(_ day: LocalDay, proxy: ScrollViewProxy) async {
+        dayStarts.isMoved = false
+        for _ in 0..<30 {
+            try? await Task.sleep(for: .milliseconds(33))
+            guard !Task.isCancelled, !dayStarts.isMoved else { return }
+            if let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) >= 1 {
+                proxy.scrollTo(day, anchor: .top)
+                land(on: day)
+            }
+        }
     }
 
     /// Waits until `day` starts exactly at the top bar and stays there. The list works out the heights of
     /// the days above as it goes, so the position is checked against where the day really is, instead of
     /// being set a fixed number of times. It gives up after about a second.
-    private func settle(on day: LocalDay, proxy: ScrollViewProxy) async {
+    ///
+    /// - Parameter height: The height of the list before days were added to it. Until it has changed, the
+    ///   places are still those from before.
+    private func settle(on day: LocalDay, grownFrom height: CGFloat? = nil, proxy: ScrollViewProxy) async {
         proxy.scrollTo(day, anchor: .top)
         var steady = 0
         for _ in 0..<60 {
             try? await Task.sleep(for: .milliseconds(16))
             if Task.isCancelled { return }
-            if viewport > 0, let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) < 1 {
+            if viewport > 0, dayStarts.contentHeight != height, let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) < 1 {
                 steady += 1
                 if steady == 3 { break }
             } else {
@@ -300,6 +326,7 @@ struct DayView: View {
     private func showRequestedDay(earliest: LocalDay, today: LocalDay, proxy: ScrollViewProxy) {
         guard let requested = shell.dayRequest else { return }
         shell.dayRequest = nil
+        dayStarts.isMoved = true
         let day = min(max(requested, earliest), today)
         guard day != today else {
             scrollToNow(today: today, proxy: proxy)
@@ -343,6 +370,10 @@ final class DayStarts {
     /// The last place each day reported, for checking a jump against.
     var reported: [LocalDay: CGFloat] = [:]
     var visibleTop: CGFloat = 0
+    /// The height of the whole list.
+    var contentHeight: CGFloat = 0
+    /// Whether the user, or a jump to another day, has moved the list since it appeared.
+    var isMoved = false
     /// How far down today the current-time line is.
     var now: CGFloat?
 }

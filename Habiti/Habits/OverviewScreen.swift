@@ -126,6 +126,7 @@ private struct OverviewList: View {
             let last = OverviewPeriod(period, containing: today).id
             // YR-03: a year before the first habit isn't shown.
             let ids = Array(stride(from: OverviewPeriod(period, containing: first).id, through: last, by: period == .week ? 7 : 1))
+            let bar = sizeClass == .compact ? RootView.barInset : 0
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: period == .week ? 28 : 32) {
@@ -157,7 +158,6 @@ private struct OverviewList: View {
                 .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
                     // The space between the top bar and the navigation bar, which is at the top on iPad.
                     let frame = proxy.frame(in: .global)
-                    let bar = sizeClass == .compact ? RootView.barInset : 0
                     return frame.minY...max(frame.maxY - bar, frame.minY)
                 } action: { visible in
                     places.visible = visible
