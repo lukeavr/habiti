@@ -111,63 +111,84 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 ///
 /// There is one horizontal pan, on the screens. When a swipe to the right starts on a habit row
 /// that is in view, the row gets the swipe (it follows the finger and completes or undoes) and the
-/// screen stays put. Any other swipe changes screen. Rows register where they are on screen as
-/// they lay out. A single pan, rather than one per row, keeps the two from competing.
+/// screen stays put. Any other swipe changes screen. A single pan, rather than one per row, keeps the
+/// two from competing.
+///
+/// Each row puts a `RowSwipeArea` behind itself. The arbiter asks those areas where they are at the
+/// moment a swipe begins. It keeps no positions of its own, so there is nothing to go out of date when
+/// a list hides, shows or rebuilds its rows.
 @MainActor
 final class SwipeArbiter {
-    struct RowHandler {
+    /// The rows' areas. Weak, so a row that is gone drops out by itself.
+    private let areas = NSHashTable<RowSwipeArea.AreaView>.weakObjects()
+    /// The row that has the current swipe. It is kept until the swipe ends, even if the list rebuilds
+    /// the row meanwhile, so the screen never takes over halfway.
+    private var activeArea: RowSwipeArea.AreaView?
+    /// The top of Day view's visible area, below the top bar, in window coordinates. Rows that have
+    /// scrolled under the top bar can't be swiped.
+    var rowsTop: CGFloat = 0
+
+    func add(_ area: RowSwipeArea.AreaView) {
+        areas.add(area)
+    }
+
+    /// Called as a swipe begins, with where the finger first touched in window coordinates. Returns
+    /// true when a row takes the swipe.
+    ///
+    /// The direction is the way the finger is moving, which is also what lets the pan begin. How far it
+    /// has moved can still point the other way, when a finger rolls a little to the left first.
+    func begin(at point: CGPoint, velocity: CGFloat) -> Bool {
+        activeArea = nil
+        guard velocity > 0, point.y >= rowsTop else { return false }
+        activeArea = areas.allObjects.first { area in
+            area.window != nil && area.convert(area.bounds, to: nil).contains(point)
+        }
+        return activeArea != nil
+    }
+
+    var isRowSwipe: Bool { activeArea != nil }
+
+    func changed(_ translation: CGFloat) {
+        activeArea?.handler?.changed(translation)
+    }
+
+    func ended(_ translation: CGFloat, velocity: CGFloat) {
+        activeArea?.handler?.ended(translation, velocity)
+        activeArea = nil
+    }
+
+    func cancelled() {
+        activeArea?.handler?.cancelled()
+        activeArea = nil
+    }
+}
+
+/// An invisible view behind a habit row that tells the arbiter where the row is and what a swipe on it
+/// does. SwiftUI updates it each time it draws the row, so the handler always matches what is shown.
+struct RowSwipeArea: UIViewRepresentable {
+    struct Handler {
         var changed: (CGFloat) -> Void
         var ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
         var cancelled: () -> Void
     }
 
-    private var rows: [String: RowHandler] = [:]
-    /// Kept apart from the handlers, because a row can lay out before it registers.
-    private var frames: [String: CGRect] = [:]
-    private var activeRow: String?
-    /// The top of Day view's visible area, below the top bar, in window coordinates. Rows that have
-    /// scrolled under the top bar can't be swiped.
-    var rowsTop: CGFloat = 0
-
-    func register(_ id: String, changed: @escaping (CGFloat) -> Void, ended: @escaping (CGFloat, CGFloat) -> Void, cancelled: @escaping () -> Void) {
-        rows[id] = RowHandler(changed: changed, ended: ended, cancelled: cancelled)
+    final class AreaView: UIView {
+        var handler: Handler?
     }
 
-    func unregister(_ id: String) {
-        // The frame stays: a row that comes back in the same place doesn't report it again. Frames are
-        // only used for rows that are registered.
-        rows[id] = nil
-        if activeRow == id { activeRow = nil }
+    let arbiter: SwipeArbiter
+    let handler: Handler
+
+    func makeUIView(context: Context) -> AreaView {
+        let view = AreaView()
+        // Taps and long presses go to the row itself.
+        view.isUserInteractionEnabled = false
+        view.handler = handler
+        arbiter.add(view)
+        return view
     }
 
-    func setFrame(_ frame: CGRect, for id: String) {
-        frames[id] = frame
-    }
-
-    /// Called as a swipe begins. Returns true when a row takes it.
-    func begin(at point: CGPoint, translation: CGFloat) -> Bool {
-        activeRow = nil
-        guard translation > 0, point.y >= rowsTop else { return false }
-        activeRow = rows.keys.first { frames[$0]?.contains(point) == true }
-        return activeRow != nil
-    }
-
-    var isRowSwipe: Bool { activeRow != nil }
-
-    func changed(_ translation: CGFloat) {
-        guard let activeRow else { return }
-        rows[activeRow]?.changed(translation)
-    }
-
-    func ended(_ translation: CGFloat, velocity: CGFloat) {
-        guard let activeRow else { return }
-        rows[activeRow]?.ended(translation, velocity)
-        self.activeRow = nil
-    }
-
-    func cancelled() {
-        guard let activeRow else { return }
-        rows[activeRow]?.cancelled()
-        self.activeRow = nil
+    func updateUIView(_ view: AreaView, context: Context) {
+        view.handler = handler
     }
 }
