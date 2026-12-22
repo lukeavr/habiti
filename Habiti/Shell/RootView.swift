@@ -370,7 +370,7 @@ struct RootView: View {
             onBegan: { value in
                 // NAV-04: a swipe to the right that starts on a habit row belongs to the row.
                 if swipeEnabled && shell.selection == .habits && shell.period == .day {
-                    _ = shell.swipeArbiter.begin(at: value.start, translation: value.translation)
+                    _ = shell.swipeArbiter.begin(at: value.start, velocity: value.velocity)
                 }
             },
             onChanged: { value in
