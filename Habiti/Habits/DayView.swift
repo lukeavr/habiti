@@ -140,11 +140,12 @@ struct DayView: View {
                         }
                         // Today fills the screen even with a few habits, so opening the app shows
                         // today, and its date in the header, instead of the end of yesterday (LCH-03).
+                        .coordinateSpace(.named(DayView.daySpace))
                         // The fixed size stops a slightly taller day from being squeezed to fit.
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: day == today ? viewport : nil, alignment: .top)
                         .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.frame(in: .named(DayView.daysSpace)).minY
+                            proxy.frame(in: .global).minY
                         } action: { start in
                             dayStarts.set(start, for: day)
                             updateDayInView()
@@ -152,13 +153,12 @@ struct DayView: View {
                         .id(day)
                     }
                 }
-                .coordinateSpace(.named(DayView.daysSpace))
                 .padding(.bottom, 24)
             }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                // The top of what is visible below the top bar, in content coordinates.
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, top in
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                // The scroll view starts just below the top bar.
+                proxy.frame(in: .global).minY
+            } action: { top in
                 dayStarts.visibleTop = top
                 updateDayInView()
             }
@@ -193,10 +193,6 @@ struct DayView: View {
             .onChange(of: shell.dayRequest) {
                 showRequestedDay(earliest: earliest, today: today, proxy: proxy)
             }
-            .onChange(of: daysLoaded) {
-                // Older days were added above, so every day moved down: forget the old positions.
-                dayStarts.starts = [:]
-            }
             .onChange(of: shell.scrollToNowToken) {
                 scrollToNow(today: today, proxy: proxy)
             }
@@ -218,7 +214,8 @@ struct DayView: View {
     }
 
     static let nowID = "now"
-    static let daysSpace = "days"
+    /// The coordinates of one day's content.
+    static let daySpace = "day"
 
     /// DV-07: back to now. From far away today isn't laid out yet, so it goes to the day first.
     private func scrollToNow(today: LocalDay, proxy: ScrollViewProxy) {
@@ -236,11 +233,13 @@ struct DayView: View {
     /// Puts the current time in the middle of the screen. Early in the day that would show the end of
     /// yesterday above it, so today starts at the top instead (LCH-03).
     private func showNow(today: LocalDay, proxy: ScrollViewProxy) {
-        if let now = dayStarts.now, let start = dayStarts.starts[today], now - start < viewport / 2 {
+        if let now = dayStarts.now, now < viewport / 2 {
             proxy.scrollTo(today, anchor: .top)
         } else {
             proxy.scrollTo(DayView.nowID, anchor: .center)
         }
+        // Today is at or above the top bar either way.
+        land(on: today)
     }
 
     /// Scrolls to the day tapped in Week, Month, Year or Habit detail, loading it first if needed.
@@ -260,8 +259,15 @@ struct DayView: View {
             for _ in 0..<4 {
                 try? await Task.sleep(for: .milliseconds(60))
                 proxy.scrollTo(day, anchor: .top)
+                land(on: day)
             }
         }
+    }
+
+    /// Names a day the view has just jumped to, and forgets where the days were before the jump.
+    private func land(on day: LocalDay) {
+        dayStarts.starts = [day: dayStarts.visibleTop]
+        if shell.dayInView != day { shell.dayInView = day }
     }
 
     /// DV-01: the day whose rows sit just below the top bar is the day in view, as a pinned header
@@ -275,12 +281,12 @@ struct DayView: View {
     }
 }
 
-/// Where each day starts in Day view's content. A plain class, so recording positions while
+/// Where each day starts on the screen. A plain class, so recording positions while
 /// scrolling doesn't redraw the view.
 final class DayStarts {
     var starts: [LocalDay: CGFloat] = [:]
 
-    /// Days out of view don't report that they moved, so a day recorded on the wrong side of this one
+    /// Days out of view don't report where they are, so a day recorded on the wrong side of this one
     /// is out of date, and is forgotten until it is laid out again.
     func set(_ start: CGFloat, for day: LocalDay) {
         starts = starts.filter { $0.key < day ? $0.value < start : $0.value > start }
@@ -288,7 +294,7 @@ final class DayStarts {
     }
 
     var visibleTop: CGFloat = 0
-    /// Where the current-time line is.
+    /// How far down today the current-time line is.
     var now: CGFloat?
     /// True for a moment after Day view appears, while it settles on today.
     var isOpening = false
@@ -524,7 +530,7 @@ struct DaySection: View {
                 nowVisible = visible
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.frame(in: .named(DayView.daysSpace)).midY
+                proxy.frame(in: .named(DayView.daySpace)).midY
             } action: { position in
                 nowMoved(position)
             }
