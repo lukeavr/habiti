@@ -160,10 +160,12 @@ struct DayView: View {
                 dayStarts.visibleTop = top
                 updateDayInView()
             }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                max(geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom, 0)
-            } action: { _, height in
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
                 viewport = height
+                // A banner that appears while the app opens makes the space smaller: line up again.
+                if dayStarts.isOpening { showNow(today: today, proxy: proxy) }
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -176,10 +178,13 @@ struct DayView: View {
                     Task { @MainActor in
                         // Older days load above today just after the first layout, so the position is
                         // set again once they are in place.
-                        for _ in 0..<4 {
+                        dayStarts.isOpening = true
+                        for _ in 0..<6 {
                             showNow(today: today, proxy: proxy)
                             try? await Task.sleep(for: .milliseconds(60))
                         }
+                        try? await Task.sleep(for: .milliseconds(600))
+                        dayStarts.isOpening = false
                     }
                 }
             }
@@ -275,6 +280,8 @@ final class DayStarts {
     var visibleTop: CGFloat = 0
     /// Where the current-time line is.
     var now: CGFloat?
+    /// True for a moment after Day view appears, while it settles on today.
+    var isOpening = false
 }
 
 /// The header above the Day, Week, Month and Year picker in Day view: the date of the day in view
