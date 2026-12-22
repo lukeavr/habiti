@@ -10,6 +10,8 @@ struct LogTarget: Identifiable {
     let slot: WallClockTime?
     /// Opened from "Add note": the note field gets focus.
     let focusNote: Bool
+    /// The time of the row it was opened from, in minutes, for the popover on iPad (IPD-04).
+    var row = -1
 
     var id: String { "\(habit.id)-\(day)-\(slot?.description ?? "any")" }
 }
@@ -22,6 +24,7 @@ struct DayView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
 
     /// How many days before today are loaded.
@@ -48,7 +51,8 @@ struct DayView: View {
             let now = clock.wallClock(at: context.date).time
             content(today: today, now: now)
         }
-        .sheet(item: $logTarget) { target in
+        // On iPad the log screen is a popover from the habit's row instead (IPD-04).
+        .sheet(item: horizontalSizeClass == .regular ? .constant(nil) : $logTarget) { target in
             LogSheet(target: target)
         }
         .confirmationDialog(
@@ -92,8 +96,7 @@ struct DayView: View {
                 Text("Restore one in Settings › Habits, or tap + to add a new habit.")
             } actions: {
                 Button("Show archived") {
-                    shell.settingsPath = NavigationPath([SettingsPage.habits])
-                    shell.selection = .settings
+                    shell.openSettings(.habits, isWide: horizontalSizeClass == .regular)
                 }
                 .buttonStyle(.glassProminent)
             }
@@ -138,9 +141,7 @@ struct DayView: View {
                                     get: { expandedQuiet[day] ?? [] },
                                     set: { expandedQuiet[day] = $0 }
                                 ),
-                                openLog: { habit, slot, focusNote in
-                                    logTarget = LogTarget(habit: habit, day: day, slot: slot, focusNote: focusNote)
-                                },
+                                logTarget: $logTarget,
                                 delete: { deleteTarget = $0 },
                                 nowMoved: { dayStarts.now = $0 }
                             )
@@ -383,12 +384,13 @@ struct DaySection: View {
     let habits: [UUID: Habit]
     let histories: [UUID: HabitHistory]
     @Binding var expanded: Set<Int>
-    let openLog: (Habit, WallClockTime?, Bool) -> Void
+    @Binding var logTarget: LogTarget?
     let delete: (Habit) -> Void
     let nowMoved: (CGFloat) -> Void
 
     @Environment(AppSettings.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showNotDue = false
 
     var body: some View {
@@ -461,11 +463,31 @@ struct DaySection: View {
                 day: day,
                 today: today,
                 slot: slot,
-                openLog: { slot, focusNote in openLog(habit, slot, focusNote) },
+                openLog: { logSlot, focusNote in
+                    logTarget = LogTarget(habit: habit, day: day, slot: logSlot, focusNote: focusNote, row: slotOfRow(slot))
+                },
                 delete: { delete(habit) }
             )
+            .popover(item: popover(for: habit, row: slotOfRow(slot))) { target in
+                LogSheet(target: target)
+                    .frame(minWidth: 380, idealWidth: 400, minHeight: 460, idealHeight: 520)
+            }
         }
     }
+
+    /// The log screen, when it was opened from this row on iPad (IPD-04). On iPhone it is a sheet.
+    private func popover(for habit: Habit, row: Int) -> Binding<LogTarget?> {
+        Binding {
+            guard horizontalSizeClass == .regular, let target = logTarget,
+                  target.habit.id == habit.id, target.day == day, target.row == row else { return nil }
+            return target
+        } set: { target in
+            if target == nil { logTarget = nil }
+        }
+    }
+
+    /// Tells apart the rows of a habit with several times.
+    private func slotOfRow(_ slot: WallClockTime??) -> Int { (slot ?? nil)?.minutesSinceMidnight ?? -1 }
 
     @ViewBuilder
     private func timelineItem(_ item: TimelineItem) -> some View {

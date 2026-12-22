@@ -609,6 +609,9 @@ enum Persistence {
             "Habiti",
             schema: Schema(versionedSchema: HabitiSchemaV4.self),
             isStoredInMemoryOnly: inMemory,
+            // Without this, the database would move to the folder shared with the widgets, away from the habits
+            // of builds without that folder.
+            groupContainer: .none,
             cloudKitDatabase: .none
         )
         do {

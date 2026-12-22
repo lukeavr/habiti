@@ -32,68 +32,123 @@ struct SettingsScreen: View {
     @Environment(ReminderScheduler.self) private var reminders
     @Query private var habits: [Habit]
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// On iPad the list stays on the left and the page is on the right (IPD-03).
+    private var isWide: Bool { horizontalSizeClass == .regular }
+    private var widePage: SettingsPage { shell.settingsPage ?? .profile }
+
     var body: some View {
         @Bindable var shell = shell
-        NavigationStack(path: $shell.settingsPath) {
-            HabitiForm {
-                Section {
-                    row(.profile, "Profile", icon: "person.fill", value: settings.userName, id: "profile")
-                    row(.habits, "Habits", icon: "checklist", value: habits.filter(\.isActive).count.formatted(), id: "habits")
-                    row(.holiday, "Holiday mode", icon: "beach.umbrella.fill", value: store.holiday == nil ? String(localized: "Off") : String(localized: "On"), id: "holiday")
-                }
-                Section {
-                    row(.logging, "Logging", icon: "hand.tap.fill", id: "logging")
-                    row(.notifications, "Notifications", icon: "bell.badge.fill", value: reminders.permission == .allowed ? String(localized: "On") : String(localized: "Off"), id: "notifications")
-                    row(.calendar, "Calendar", icon: "calendar", id: "calendar")
-                    row(.appearance, "Appearance", icon: "paintpalette.fill", value: appearance.matchesBackground ? String(localized: "Match background") : appearance.preset.title, id: "appearance")
-                    row(.haptics, "Haptics and sound", icon: "speaker.wave.2.fill", value: settings.soundStyle.title, id: "haptics")
-                }
-                Section {
-                    row(.sync, "iCloud sync", icon: "icloud.fill", value: String(localized: "Off"), id: "sync")
-                    row(.data, "Data", icon: "externaldrive.fill", id: "data")
-                    row(.about, "About", icon: "info.circle.fill", value: BuildInfo.version, id: "about")
-                }
-            }
-            .clearsTabBar()
-            .safeAreaBar(edge: .top) {
-                ScreenHeading(title: String(localized: "Settings"), identifier: "settings.header")
-            }
-            // Still set, because it names the back button of the sub-pages.
-            .navigationTitle("Settings")
-            .toolbarVisibility(.hidden, for: .navigationBar)
-            .background(EdgeOnlyBackSwipe())
-            .navigationDestination(for: SettingsPage.self) { page in
-                Group {
-                    switch page {
-                    case .profile: ProfilePage()
-                    case .habits: HabitsSettingsPage()
-                    case .holiday: HolidayPage()
-                    case .logging: LoggingPage()
-                    case .notifications: NotificationSettingsPage()
-                    case .calendar: CalendarPage()
-                    case .appearance: AppearancePage()
-                    case .background: BackgroundPage()
-                    case .haptics: HapticsSettingsPage()
-                    case .sync: SyncPage()
-                    case .data: DataPage()
-                    case .about: AboutPage()
-                    case .feedbackLab: FeedbackLab()
+        Group {
+            if isWide {
+                HStack(spacing: 0) {
+                    list.frame(width: 360)
+                    Divider().ignoresSafeArea()
+                    NavigationStack(path: $shell.settingsPath) {
+                        page(widePage)
+                            .background(EdgeOnlyBackSwipe())
+                            .navigationDestination(for: SettingsPage.self) { page($0) }
                     }
+                    .id(widePage)
                 }
-                .clearsTabBar()
+            } else {
+                NavigationStack(path: $shell.settingsPath) {
+                    list
+                        // Still set, because it names the back button of the sub-pages.
+                        .navigationTitle("Settings")
+                        .toolbarVisibility(.hidden, for: .navigationBar)
+                        .background(EdgeOnlyBackSwipe())
+                        .navigationDestination(for: SettingsPage.self) { page($0) }
+                }
             }
+        }
+        // The same page stays open when an iPad window changes between narrow and wide (IPD-05).
+        .onChange(of: isWide) { _, wide in
+            if wide {
+                shell.settingsPath = NavigationPath()
+            } else if let page = shell.settingsPage {
+                shell.settingsPath = NavigationPath([page])
+            }
+        }
+        .onChange(of: shell.settingsPath.isEmpty) { _, isEmpty in
+            if isEmpty && !isWide { shell.settingsPage = nil }
         }
     }
 
-    private func row(_ page: SettingsPage, _ title: LocalizedStringKey, icon: String, value: String = "", id: String) -> some View {
-        NavigationLink(value: page) {
-            LabeledContent {
-                Text(value).lineLimit(1)
-            } label: {
-                Label(title, systemImage: icon)
+    private var list: some View {
+        HabitiForm {
+            Section {
+                row(.profile, "Profile", icon: "person.fill", value: settings.userName, id: "profile")
+                row(.habits, "Habits", icon: "checklist", value: habits.filter(\.isActive).count.formatted(), id: "habits")
+                row(.holiday, "Holiday mode", icon: "beach.umbrella.fill", value: store.holiday == nil ? String(localized: "Off") : String(localized: "On"), id: "holiday")
+            }
+            Section {
+                row(.logging, "Logging", icon: "hand.tap.fill", id: "logging")
+                row(.notifications, "Notifications", icon: "bell.badge.fill", value: reminders.permission == .allowed ? String(localized: "On") : String(localized: "Off"), id: "notifications")
+                row(.calendar, "Calendar", icon: "calendar", id: "calendar")
+                row(.appearance, "Appearance", icon: "paintpalette.fill", value: appearance.matchesBackground ? String(localized: "Match background") : appearance.preset.title, id: "appearance")
+                row(.haptics, "Haptics and sound", icon: "speaker.wave.2.fill", value: settings.soundStyle.title, id: "haptics")
+            }
+            Section {
+                row(.sync, "iCloud sync", icon: "icloud.fill", value: String(localized: "Off"), id: "sync")
+                row(.data, "Data", icon: "externaldrive.fill", id: "data")
+                row(.about, "About", icon: "info.circle.fill", value: BuildInfo.version, id: "about")
             }
         }
-        .accessibilityIdentifier("settings.\(id)")
+        .clearsTabBar()
+        .safeAreaBar(edge: .top) {
+            ScreenHeading(title: String(localized: "Settings"), identifier: "settings.header")
+        }
+    }
+
+    private func page(_ page: SettingsPage) -> some View {
+        Group {
+            switch page {
+            case .profile: ProfilePage()
+            case .habits: HabitsSettingsPage()
+            case .holiday: HolidayPage()
+            case .logging: LoggingPage()
+            case .notifications: NotificationSettingsPage()
+            case .calendar: CalendarPage()
+            case .appearance: AppearancePage()
+            case .background: BackgroundPage()
+            case .haptics: HapticsSettingsPage()
+            case .sync: SyncPage()
+            case .data: DataPage()
+            case .about: AboutPage()
+            case .feedbackLab: FeedbackLab()
+            }
+        }
+        .clearsTabBar()
+        .onAppear {
+            // Pages that open from another page aren't in the list.
+            if !isWide && page != .background && page != .feedbackLab { shell.settingsPage = page }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ page: SettingsPage, _ title: LocalizedStringKey, icon: String, value: String = "", id: String) -> some View {
+        let label = LabeledContent {
+            Text(value).lineLimit(1)
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        if isWide {
+            let isOpen = widePage == page
+            Button {
+                shell.openSettings(page, isWide: true)
+            } label: {
+                label.contentShape(.rect)
+            }
+            .foregroundStyle(.primary)
+            .listRowBackground(isOpen ? appearance.accent.opacity(0.18) : appearance.showsWallpaper ? Color.habitiCard : nil)
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            .accessibilityIdentifier("settings.\(id)")
+        } else {
+            NavigationLink(value: page) { label }
+                .accessibilityIdentifier("settings.\(id)")
+        }
     }
 }
 

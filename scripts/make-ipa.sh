@@ -16,6 +16,8 @@ fi
 work="$(mktemp -d)"
 mkdir -p "$work/Payload"
 cp -R "$app" "$work/Payload/"
+# The widgets need an App Group, which a free Apple ID can't sign (spec 12.6).
+rm -rf "$work/Payload/Habiti.app/PlugIns"
 rm -f "$output"
 mkdir -p "$(dirname "$output")"
 output_abs="$(cd "$(dirname "$output")" && pwd)/$(basename "$output")"

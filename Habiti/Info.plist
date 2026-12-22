@@ -4,6 +4,18 @@
 <!-- Keys that Xcode's generated Info.plist can't set. Xcode adds the rest (GENERATE_INFOPLIST_FILE).
      Background refresh tops up reminders when the app hasn't been opened for a while (NTF-02). -->
 <dict>
+	<!-- The links from the widgets to the screens of the app. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.lukeavr.habiti</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>habiti</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Habiti's own backup files, such as "Habiti backup 2026-12-22.habiti" (BAK-02). -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>

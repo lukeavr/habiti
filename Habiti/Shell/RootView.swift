@@ -38,6 +38,9 @@ final class ShellState {
     /// back to Settings shows the same sub-page, and cleared each time the app goes to the
     /// background, so every app open starts on the Settings list (NAV-03).
     var settingsPath = NavigationPath()
+    /// The page open from the Settings list. On iPad it shows beside the list, and `settingsPath` holds only
+    /// the pages opened from it (IPD-03).
+    var settingsPage: SettingsPage?
     /// The day Day view is showing just below its top bar, named by the header above the picker
     /// (DV-01). Nil until Day view reports one, which means today.
     var dayInView: LocalDay?
@@ -70,6 +73,35 @@ final class ShellState {
         selection = .habits
     }
 
+    /// Opens what a widget links to (spec section 6). A link to a habit that is gone opens its screen.
+    func open(_ url: URL, store: HabitStore) {
+        guard url.scheme == WidgetLink.scheme else { return }
+        openedFromNotification = true
+        editor = nil
+        let parts = url.pathComponents.filter { $0 != "/" }
+        let habit = parts.first.flatMap(UUID.init(uuidString:))
+        switch url.host() {
+        case "log":
+            guard let habit, parts.count == 2, let day = Int(parts[1]) else { return }
+            habitsPath = []
+            period = .day
+            pendingLog = PendingLog(habitID: habit, day: LocalDay(daysSinceEpoch: day), slot: nil)
+        case "habit":
+            guard let habit, store.habit(id: habit) != nil else { return }
+            statisticsPath = [HabitRoute(habitID: habit)]
+            selection = .statistics
+        case "statistics":
+            statisticsPath = []
+            selection = .statistics
+        case "week", "month", "year":
+            habitsPath = []
+            period = url.host() == "week" ? .week : url.host() == "month" ? .month : .year
+            selection = .habits
+        default:
+            openDay(store.today)
+        }
+    }
+
     /// Whether Habit detail is open on the current screen. The back swipe goes back there, and the
     /// screen swipe is off (NAV-03).
     var showsDetail: Bool {
@@ -78,6 +110,19 @@ final class ShellState {
         case .statistics: return !statisticsPath.isEmpty
         case .settings: return false
         }
+    }
+
+    /// Opens a page of Settings.
+    func openSettings(_ page: SettingsPage, isWide: Bool) {
+        settingsPage = page
+        settingsPath = isWide ? NavigationPath() : NavigationPath([page])
+        selection = .settings
+    }
+
+    /// Back to the Settings list.
+    func closeSettingsPages() {
+        settingsPath = NavigationPath()
+        settingsPage = nil
     }
 
     /// Closes any open page about a habit, before a restore replaces the habits.
@@ -92,7 +137,7 @@ final class ShellState {
 
     /// Back to how the app starts, for Delete all data (SET-01).
     func reset() {
-        settingsPath = NavigationPath()
+        closeSettingsPages()
         habitsPath = []
         statisticsPath = []
         period = .day
@@ -144,6 +189,8 @@ struct RootView: View {
     /// How far the finger has moved the pager, in points.
     @State private var dragOffset: CGFloat = 0
     @State private var logTarget: LogTarget?
+    /// Where iPad's tab bar at the top ends.
+    @State private var tabBarBottom: CGFloat = 0
 
     /// How much room the screens leave at the bottom for the navigation bar.
     static let barInset: CGFloat = 72
@@ -163,6 +210,8 @@ struct RootView: View {
             let width = max(geometry.size.width, 1)
             ZStack(alignment: .bottom) {
                 pager(width: width)
+                    // On iPad the screens start under the tab bar at the top (IPD-01).
+                    .padding(.top, isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0))
                     .gesture(screenSwipe(width: width))
                 if isCompact {
                     navigationBar(in: geometry)
@@ -173,6 +222,10 @@ struct RootView: View {
             .overlay {
                 addButtonLayer(in: geometry)
             }
+            .background {
+                // Behind iPad's tab bar, above the screens. The lists have their own grey background.
+                if !isCompact { Color.clear.habitiBackground(list: shell.selection == .settings, grouped: shell.selection == .settings) }
+            }
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size
             }
@@ -181,6 +234,7 @@ struct RootView: View {
         .accessibilityHidden(showWelcome)
         .sheet(item: $shell.editor) { target in
             HabitEditorSheet(target: target, today: store.today)
+                .presentationSizing(.form)
                 .navigationTransition(.zoom(sourceID: "add", in: namespace))
         }
         .sheet(item: $logTarget) { target in
@@ -359,6 +413,12 @@ struct RootView: View {
     private var clearPage: some View {
         Color.clear
             .background(ClearTabPageBackground())
+            // A tab's page starts where the tab bar ends.
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .global).minY
+            } action: { top in
+                if top > 0 { tabBarBottom = top }
+            }
             .accessibilityHidden(true)
     }
 
@@ -372,7 +432,7 @@ struct RootView: View {
                     if shell.habitsPath.isEmpty { shell.scrollToNowToken += 1 } else { shell.habitsPath = [] }
                 }
                 if newValue == .statistics { shell.statisticsPath = [] }
-                if newValue == .settings { shell.settingsPath = NavigationPath() }
+                if newValue == .settings { shell.closeSettingsPages() }
             } else {
                 // NAV-01: the light selection haptic as the screen slides over.
                 store.feedback.play(.selection, settings: settings)
@@ -389,7 +449,8 @@ struct RootView: View {
     /// Inside a Settings sub-page, a swipe that starts at the left edge is the standard back swipe,
     /// so the screen swipe leaves that strip alone (NAV-03).
     private var screenSwipeEdgeExclusion: CGFloat {
-        shell.selection == .settings && !shell.settingsPath.isEmpty ? 28 : 0
+        // On iPad the page is on the right, so its back swipe starts in the middle of the screen.
+        isCompact && shell.selection == .settings && !shell.settingsPath.isEmpty ? 28 : 0
     }
 
     /// Swipes between the three screens (NAV-02). A swipe must travel at least 25% of the screen

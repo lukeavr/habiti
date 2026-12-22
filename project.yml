@@ -43,8 +43,13 @@ targets:
       - path: Habiti
         excludes:
           - Info.plist
+      # Shared with the widgets. The app has the widgets' views too, so the screen tests can photograph
+      # them at every size.
+      - path: Shared
+      - path: HabitiWidgets/WidgetViews.swift
     dependencies:
       - package: HabitiCore
+      - target: HabitiWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti
@@ -61,8 +66,41 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
       configs:
+        # The App Group shares the widgets' content (spec 6). A free Apple ID can't use one, so Sideload
+        # builds go without, and make-ipa.sh leaves the widgets out.
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Config/Habiti.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Config/Habiti.entitlements
         Sideload:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: SIDELOAD
+
+  # The Home Screen and Lock Screen widgets (spec 6). They only show what the app wrote for them.
+  HabitiWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HabitiWidgets
+        excludes:
+          - Info.plist
+      - path: Shared
+    dependencies:
+      - package: HabitiCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lukeavr.habiti.widgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: HabitiWidgets/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Habiti
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Config/Habiti.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Config/Habiti.entitlements
 
   # Tests that need SwiftData, run inside the app on the simulator. The rules themselves are tested in
   # HabitiCore, on Linux.

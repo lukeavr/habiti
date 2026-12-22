@@ -188,4 +188,67 @@ final class M4aScreenTests: XCTestCase {
         sleep(1)
         screenshot(app, "99b The tap of one habit")
     }
+
+    /// Every widget at every size, drawn in the app (M4-34).
+    @MainActor
+    func testWidgetGallery() throws {
+        for (look, name) in [([], "Light"), (["-sampleWallpaper"], "Match background")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uiTesting", "-demoData", "-widgetGallery"] + look
+            app.launch()
+            let pages = element(app, "gallery.page")
+            XCTAssertTrue(pages.waitForExistence(timeout: 20))
+            sleep(3)
+            for page in ["Small", "Large", "Extra large", "Empty"] {
+                pages.buttons[page].tap()
+                sleep(1)
+                screenshot(app, "100 Widgets, \(name), \(page)")
+            }
+        }
+    }
+
+    /// The daily wallpaper: the option, the note after 3 days without an update, and the guide (M4-14 to
+    /// M4-16).
+    @MainActor
+    func testDailyWallpaper() throws {
+        let app = launch(["-demoData", "-sampleWallpaper", "-missedWallpaper"])
+        sleep(2)
+        element(app, "tab.settings").tap()
+        element(app, "settings.appearance").tap()
+        element(app, "appearance.background").tap()
+        let guide = element(app, "background.guide")
+        for _ in 0..<4 where !guide.isHittable { app.swipeUp() }
+        XCTAssertTrue(guide.isHittable)
+        XCTAssertTrue(element(app, "background.missed").exists)
+        screenshot(app, "101 Daily wallpaper, no update for 3 days")
+        guide.tap()
+        XCTAssertTrue(element(app, "guide.open").waitForExistence(timeout: 5))
+        screenshot(app, "102 Daily wallpaper guide")
+    }
+
+    /// The main screens at the largest text size, to check by eye (M4-10).
+    @MainActor
+    func testLargestText() throws {
+        let app = launch(["-demoData", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        sleep(2)
+        screenshot(app, "110 Largest text, Day")
+        app.swipeUp()
+        screenshot(app, "110a Largest text, Day, further down")
+        let picker = app.segmentedControls["habits.period"].firstMatch
+        for view in ["Week", "Month", "Year"] {
+            picker.buttons[view].tap()
+            sleep(1)
+            screenshot(app, "111 Largest text, " + view)
+        }
+        for tab in ["tab.statistics", "tab.settings"] {
+            element(app, tab).tap()
+            sleep(1)
+            screenshot(app, "112 Largest text, " + tab)
+        }
+        element(app, "tab.habits").tap()
+        sleep(2)
+        app.buttons["addHabit"].firstMatch.tap()
+        sleep(1)
+        screenshot(app, "113 Largest text, New habit")
+    }
 }

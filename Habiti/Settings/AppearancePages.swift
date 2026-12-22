@@ -191,7 +191,12 @@ struct BackgroundPage: View {
                 } header: {
                     Text("Image")
                 } footer: {
-                    Text("To match your Home Screen, choose the same photo as your wallpaper. Updating it daily with Shortcuts arrives in M4. The image stays on this iPhone, and turning Wallpaper off deletes it.")
+                    Text("To match your Home Screen, choose the same photo as your wallpaper. The image stays on this device, and turning Wallpaper off deletes it.")
+                }
+
+                // BG-06: iPadOS has no Get Wallpaper action.
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    dailySection
                 }
 
                 Section("Look") {
@@ -222,6 +227,35 @@ struct BackgroundPage: View {
         } message: {
             Text("Try another one.")
         }
+    }
+
+    /// BG-04, BG-05: the daily update with a Shortcuts automation.
+    private var dailySection: some View {
+        @Bindable var appearance = appearance
+        return Section {
+            Toggle("Update daily with Shortcuts", isOn: $appearance.updatesDaily.animation(.snappy))
+                .accessibilityIdentifier("background.daily")
+            if appearance.updatesDaily {
+                if let last = appearance.missedUpdatesSince() {
+                    Label("No update since \(Self.sinceText(last)). Check the automation in Shortcuts.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("background.missed")
+                }
+                NavigationLink("How to set it up") { DailyWallpaperGuide() }
+                    .accessibilityIdentifier("background.guide")
+            }
+        } header: {
+            Text("Every day")
+        } footer: {
+            Text("Follows your Home Screen: an automation sends your wallpaper to Habiti each day at 10:15, even when Habiti is closed.")
+        }
+    }
+
+    /// "Friday", or the date when that is more than 6 days ago.
+    private static func sinceText(_ date: Date) -> String {
+        let day = LocalDay(date: date)
+        return day.days(until: LocalDay(date: .now)) < 7 ? Wording.weekdayName(day.weekday) : Wording.shortDate(day)
     }
 
     private func preview(_ image: UIImage) -> some View {
@@ -259,5 +293,46 @@ struct BackgroundPage: View {
             }
             working = false
         }
+    }
+}
+
+/// How to make the daily automation (BG-04). Apps can't create automations themselves, so the steps are
+/// done once by hand.
+struct DailyWallpaperGuide: View {
+    @Environment(\.openURL) private var openURL
+
+    private static let steps: [LocalizedStringKey] = [
+        "Open **Shortcuts** and tap **Automation**.",
+        "Tap **+**, then **Time of Day**.",
+        "Set the time to **10:15**, and choose **Daily** and **Run Immediately**. Tap **Next**.",
+        "Tap **New Blank Automation**, and add the action **Get Wallpaper**.",
+        "Add the action **Set Habiti Background**. It takes the image from the action above it.",
+        "Tap **✓**. To try it now, open the automation and tap the play button.",
+    ]
+
+    var body: some View {
+        HabitiForm {
+            Section {
+                ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(verbatim: "\(index + 1)")
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(Color.habitiAccent)
+                        Text(step)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } footer: {
+                Text("You do this once. After that, Habiti's background changes with your wallpaper every day.")
+            }
+            Section {
+                Button("Open Shortcuts", systemImage: "arrow.up.forward.app") {
+                    if let url = URL(string: "shortcuts://") { openURL(url) }
+                }
+                .accessibilityIdentifier("guide.open")
+            }
+        }
+        .navigationTitle("Daily wallpaper")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
