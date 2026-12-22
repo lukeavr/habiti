@@ -473,7 +473,8 @@ final class LaunchTests: XCTestCase {
         let app = launch(["-demoData"])
         let water = element(app, "row.Drink water")
         XCTAssertTrue(water.waitForExistence(timeout: 15))
-        for round in 1...3 {
+        // Two rounds: each one loads more days, which slows the test down on GitHub's small Macs.
+        for round in 1...2 {
             app.swipeDown()
             app.swipeDown()
             app.swipeDown()
