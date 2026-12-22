@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run only these tests, separated by spaces, such as HabitiTests HabitiUITests/LaunchTests/testM3Views. Empty runs everything."
+        description: "Run only these tests, separated by spaces, such as HabitiTests HabitiUITests/LaunchTests/testM3Views, or a JSON list with one entry for each Mac. Empty runs everything."
         default: ""
 
 permissions:
@@ -21,8 +21,14 @@ concurrency:
 
 jobs:
   test:
-    name: Build and launch test
+    name: Build and launch test (${{ matrix.part }})
     runs-on: xcode-27
+    # The tests are shared between three Macs, so a full run takes less time. The last part runs
+    # everything the others don't name, so a new test always runs somewhere.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(startsWith(inputs.only, '[') && inputs.only || inputs.only && format('["{0}"]', inputs.only) || '["data and M3", "Settings and wallpaper", "the rest"]') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -48,11 +54,19 @@ jobs:
 
       - name: Build and run the tests
         env:
-          ONLY: ${{ inputs.only }}
+          PART: ${{ matrix.part }}
         run: |
           set -o pipefail
+          screens=HabitiUITests/LaunchTests
+          first="HabitiTests $screens/testM3Views $screens/testM3Statistics $screens/testM3ImportAndDelete"
+          second="$screens/testM3Settings $screens/testM3Wallpaper $screens/testM2Screens $screens/testSettingsSubPageSwipe"
           only=()
-          for test in $ONLY; do only+=("-only-testing:$test"); done
+          case "$PART" in
+            "data and M3") for test in $first; do only+=("-only-testing:$test"); done ;;
+            "Settings and wallpaper") for test in $second; do only+=("-only-testing:$test"); done ;;
+            Habiti*) for test in $PART; do only+=("-only-testing:$test"); done ;;
+            *) for test in $first $second; do only+=("-skip-testing:$test"); done ;;
+          esac
           xcodebuild test \
             -project Habiti.xcodeproj \
             -scheme Habiti \
@@ -88,7 +102,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots
+          name: screenshots-${{ strategy.job-index }}
           path: build/screenshots
           if-no-files-found: ignore
           retention-days: 14
@@ -97,6 +111,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results
+          name: test-results-${{ strategy.job-index }}
           path: build/Test.xcresult
           retention-days: 7

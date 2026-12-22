@@ -89,15 +89,15 @@ struct StoreTests {
 
     @Test func importsThenAddsNothingThenUndoes() async throws {
         let store = try makeStore()
-        let data = export(today: store.today)
+        let data = export(today: store.today, teethDays: 1...30)
         let first = try importer(store, data)
         #expect(first.canImport)
         await first.run()
-        #expect(first.phase == .finished(habits: 2, days: 30))
+        #expect(first.phase == .finished(habits: 2, days: 50))
 
         let teeth = try #require(store.allHabits().first { $0.name == "Teeth" })
         #expect(teeth.icon == "sf:mouth.fill")
-        #expect(store.history(of: teeth).streaks(today: store.today).currentPerfect == 10)
+        #expect(store.history(of: teeth).streaks(today: store.today).currentPerfect == 30)
         #expect(teeth.isImported(store.today.adding(days: -1)))
         // Milestones already passed aren't celebrated (IMP-24).
         #expect(store.celebrations.isEmpty)

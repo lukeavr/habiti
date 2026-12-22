@@ -54,24 +54,28 @@ struct SettingsScreen: View {
                     row(.about, "About", icon: "info.circle.fill", value: BuildInfo.version, id: "about")
                 }
             }
+            .clearsTabBar()
             .navigationTitle("Settings")
             .background(EdgeOnlyBackSwipe())
             .navigationDestination(for: SettingsPage.self) { page in
-                switch page {
-                case .profile: ProfilePage()
-                case .habits: HabitsSettingsPage()
-                case .holiday: HolidayPage()
-                case .logging: LoggingPage()
-                case .notifications: NotificationSettingsPage()
-                case .calendar: CalendarPage()
-                case .appearance: AppearancePage()
-                case .background: BackgroundPage()
-                case .haptics: HapticsSettingsPage()
-                case .sync: SyncPage()
-                case .data: DataPage()
-                case .about: AboutPage()
-                case .feedbackLab: FeedbackLab()
+                Group {
+                    switch page {
+                    case .profile: ProfilePage()
+                    case .habits: HabitsSettingsPage()
+                    case .holiday: HolidayPage()
+                    case .logging: LoggingPage()
+                    case .notifications: NotificationSettingsPage()
+                    case .calendar: CalendarPage()
+                    case .appearance: AppearancePage()
+                    case .background: BackgroundPage()
+                    case .haptics: HapticsSettingsPage()
+                    case .sync: SyncPage()
+                    case .data: DataPage()
+                    case .about: AboutPage()
+                    case .feedbackLab: FeedbackLab()
+                    }
                 }
+                .clearsTabBar()
             }
         }
     }

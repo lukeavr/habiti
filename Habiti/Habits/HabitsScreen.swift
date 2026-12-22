@@ -38,6 +38,7 @@ struct HabitsScreen: View {
                     OverviewScreen(period: period)
                 }
             }
+            .clearsTabBar()
             .habitiBackground()
             // The top bar: a segmented picker, which iOS draws as a glass capsule with a sliding
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
@@ -89,7 +90,7 @@ struct HabitsScreen: View {
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
                 UndoToastView(toast: toast)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, RootView.barInset + 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .id(toast.id)
             }

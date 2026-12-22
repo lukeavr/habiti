@@ -174,7 +174,12 @@ struct DayView: View {
                     showRequestedDay(earliest: earliest, today: today, proxy: proxy)
                 } else {
                     Task { @MainActor in
-                        showNow(today: today, proxy: proxy)
+                        // Older days load above today just after the first layout, so the position is
+                        // set again once they are in place.
+                        for _ in 0..<4 {
+                            showNow(today: today, proxy: proxy)
+                            try? await Task.sleep(for: .milliseconds(60))
+                        }
                     }
                 }
             }

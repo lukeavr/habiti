@@ -32,6 +32,7 @@ struct HabitDetailScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clearsTabBar()
         .habitiBackground(grouped: true)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: Inputs(revision: store.revision, timeframe: settings.timeframe, today: today)) {

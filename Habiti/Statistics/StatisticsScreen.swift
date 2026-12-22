@@ -61,6 +61,7 @@ struct StatisticsScreen: View {
                         dashboard
                     }
                 }
+                .clearsTabBar()
                 .navigationDestination(for: HabitRoute.self) { route in
                     HabitDetailScreen(habitID: route.habitID)
                 }

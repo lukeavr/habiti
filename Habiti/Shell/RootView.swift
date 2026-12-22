@@ -130,7 +130,7 @@ struct RootView: View {
     /// The height of the tab bar area at the bottom, above the home indicator.
     private static let tabAreaHeight: CGFloat = 96
     /// How much room the screens leave at the bottom for the tab bar.
-    private static let barInset: CGFloat = 72
+    static let barInset: CGFloat = 72
     /// The + button's size, the same height as the tab bar.
     private static let addSize: CGFloat = 62
     /// The space between the tab bar and the + button.
@@ -145,9 +145,6 @@ struct RootView: View {
             let width = max(geometry.size.width, 1)
             ZStack(alignment: .bottom) {
                 pager(width: width)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        Color.clear.frame(height: Self.barInset)
-                    }
                     .gesture(screenSwipe(width: width))
                 tabBar
                     // NAV-06: on Habits the bar shifts left to make room for the + button, so the
@@ -604,6 +601,16 @@ private struct ClearTabPageBackground: UIViewRepresentable {
                 view = current.superview
                 steps += 1
             }
+        }
+    }
+}
+
+extension View {
+    /// Room below a page for the tab bar floating over it, so the last rows can scroll clear of it.
+    /// Goes on the pages inside each navigation stack: a stack doesn't pass on an inset from outside.
+    func clearsTabBar() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: RootView.barInset).allowsHitTesting(false)
         }
     }
 }

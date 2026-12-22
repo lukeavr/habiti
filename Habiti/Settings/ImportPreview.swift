@@ -117,7 +117,6 @@ struct ImportPreview: View {
                 .buttonStyle(.glassProminent)
                 .accessibilityIdentifier("import.done")
         }
-        .accessibilityIdentifier("import.finished")
     }
 }
 
