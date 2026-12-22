@@ -165,7 +165,7 @@ final class Appearance {
     var matchedUIColor: UIColor {
         guard let matched = details?.matched else { return AccentPreset.graphite.uiColor }
         let light = matched.light.uiColor, dark = matched.dark.uiColor
-        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+        return UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 
     /// The bundled icon closest in hue to the matched colour (MBG-05).
@@ -361,11 +361,13 @@ extension Color {
 
     /// The background of rows and cards: solid as in iOS's grouped lists, or a frosted card over the
     /// wallpaper (spec 4.18).
+    /// iOS can ask for the colour away from the main thread while it draws an animation, so the closure
+    /// is @Sendable: without that the app stops there.
     @MainActor static var habitiCard: Color {
         guard AppEnvironment.shared.appearance.showsWallpaper else { return Color(.secondarySystemGroupedBackground) }
         let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(FrostPlan.cardOpacity)
         let light = UIColor.white.withAlphaComponent(FrostPlan.cardOpacity)
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        return Color(uiColor: UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 
     /// Secondary text that sits straight on the background. Over the wallpaper it is stronger than

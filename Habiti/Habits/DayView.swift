@@ -146,7 +146,7 @@ struct DayView: View {
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.frame(in: .named(DayView.daysSpace)).minY
                         } action: { start in
-                            dayStarts.starts[day] = start
+                            dayStarts.set(start, for: day)
                             updateDayInView()
                         }
                         .id(day)
@@ -279,6 +279,14 @@ struct DayView: View {
 /// scrolling doesn't redraw the view.
 final class DayStarts {
     var starts: [LocalDay: CGFloat] = [:]
+
+    /// Days out of view don't report that they moved, so a day recorded on the wrong side of this one
+    /// is out of date, and is forgotten until it is laid out again.
+    func set(_ start: CGFloat, for day: LocalDay) {
+        starts = starts.filter { $0.key < day ? $0.value < start : $0.value > start }
+        starts[day] = start
+    }
+
     var visibleTop: CGFloat = 0
     /// Where the current-time line is.
     var now: CGFloat?

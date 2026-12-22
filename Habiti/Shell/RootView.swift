@@ -609,8 +609,6 @@ extension View {
     /// Room below a page for the tab bar floating over it, so the last rows can scroll clear of it.
     /// Goes on the pages inside each navigation stack: a stack doesn't pass on an inset from outside.
     func clearsTabBar() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: RootView.barInset).allowsHitTesting(false)
-        }
+        contentMargins(.bottom, RootView.barInset)
     }
 }

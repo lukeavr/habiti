@@ -378,6 +378,8 @@ private struct HabitMonths: View {
         }
         // Tall enough for a month of six weeks.
         .frame(height: 6 * (Self.cellHeight + Self.spacing) + 46)
+        // The room for the tab bar belongs to the page, not to this row of months.
+        .contentMargins(.bottom, 0)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $shown, anchor: .trailing)
     }
