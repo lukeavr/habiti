@@ -35,6 +35,21 @@ public struct RGBColor: Sendable, Hashable, Codable {
         return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 
+    /// This colour, made just dark enough (or light enough, on a dark background) for small text on
+    /// `background` (NAV-08). A colour that is already readable is returned unchanged.
+    public func readable(on background: RGBColor, contrast least: Double = 4.5) -> RGBColor {
+        guard contrast(with: background) < least else { return self }
+        let own = oklch
+        let darker = RGBColor.black.contrast(with: background) >= RGBColor.white.contrast(with: background)
+        var lightness = own.lightness
+        while lightness > 0 && lightness < 1 {
+            lightness += darker ? -0.01 : 0.01
+            let colour = RGBColor(lightness: min(max(lightness, 0), 1), chroma: own.chroma, hue: own.hue)
+            if colour.contrast(with: background) >= least { return colour }
+        }
+        return darker ? .black : .white
+    }
+
     /// This colour drawn over `background` at `opacity`.
     public func over(_ background: RGBColor, opacity: Double) -> RGBColor {
         RGBColor(
@@ -253,6 +268,18 @@ public struct FrostPlan: Sendable, Hashable, Codable {
         darkTint = Self.tint(.black, over: lightest, text: .white, from: level.baseTint)
         lightCard = RGBColor.white.over(RGBColor.white.over(darkest, opacity: lightTint), opacity: Self.cardOpacity)
         darkCard = Self.darkCardColor.over(RGBColor.black.over(lightest, opacity: darkTint), opacity: Self.cardOpacity)
+    }
+
+    /// The hardest part of the tinted image to read dark text on in Light mode, and light text on in
+    /// Dark mode: what the cards are laid over.
+    public var lightBackground: RGBColor { Self.under(lightCard, card: .white) }
+    public var darkBackground: RGBColor { Self.under(darkCard, card: Self.darkCardColor) }
+
+    private static func under(_ result: RGBColor, card: RGBColor) -> RGBColor {
+        func part(_ value: Double, _ card: Double) -> Double {
+            min(max((value - card * cardOpacity) / (1 - cardOpacity), 0), 1)
+        }
+        return RGBColor(red: part(result.red, card.red), green: part(result.green, card.green), blue: part(result.blue, card.blue))
     }
 
     private static func tint(_ tint: RGBColor, over image: RGBColor, text: RGBColor, from base: Double) -> Double {

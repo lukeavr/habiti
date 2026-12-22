@@ -135,6 +135,16 @@ public enum WeekStart: Sendable, Hashable {
         return day.adding(days: -back)
     }
 
+    /// The number of the week that contains `day`, and the year it belongs to (NAV-10). Week 1 is the
+    /// first week with at least four days in the new year. With weeks from Monday this is the ISO
+    /// standard.
+    public func weekNumber(containing day: LocalDay) -> (week: Int, year: Int) {
+        // The week belongs to the year that holds its fourth day.
+        let middle = startOfWeek(containing: day).adding(days: 3)
+        let dayOfYear = LocalDay(year: middle.year, month: 1, day: 1)!.days(until: middle)
+        return (dayOfYear / 7 + 1, middle.year)
+    }
+
     /// The seven days of the week that contains `day`, in order.
     public func week(containing day: LocalDay) -> [LocalDay] {
         let start = startOfWeek(containing: day)

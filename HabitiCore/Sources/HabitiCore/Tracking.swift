@@ -32,6 +32,18 @@ public struct Measure: Sendable, Hashable, Codable {
         Amount.isEqual(amount, 1) ? unitSingular : unitPlural
     }
 
+    /// The amount a tap adds (DV-15): the habit's own amount, or its step when none is set (SET-05).
+    public func tapAmount(_ chosen: Double?) -> Double {
+        if let chosen, Amount.rounded(chosen) > 0 { return Amount.rounded(chosen) }
+        return step > 0 ? step : 1
+    }
+
+    /// How many taps of `amount` complete the habit from nothing.
+    public func taps(adding amount: Double) -> Int {
+        guard amount > 0 else { return 0 }
+        return max(Int((Amount.rounded(target) / amount - 0.0001).rounded(.up)), 1)
+    }
+
     /// The smallest total that counts as partial.
     public var partialThreshold: Double {
         target * partialMinimum
@@ -86,6 +98,9 @@ public enum TapBehaviour: String, Sendable, Hashable, Codable, CaseIterable {
     case smart
     /// Simple habits: as smart. Measured habits: log the amount still needed (OUT-03).
     case alwaysComplete
+    /// Simple habits: as smart. Measured habits: add the habit's own amount, such as 1 minute
+    /// (DV-15). Chosen per habit only, because units differ between habits (SET-05).
+    case addAmount
 }
 
 /// What a swipe right on a habit row does (spec 4.4).
