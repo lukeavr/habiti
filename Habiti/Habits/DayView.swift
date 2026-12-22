@@ -124,12 +124,17 @@ struct DayView: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if firstDay > earliest && isSettled {
-                        // Loads older days on demand as the user scrolls up (DV-06).
+                    if firstDay > earliest && showsEarlier {
+                        // Loads older days on demand as the user scrolls up (DV-06). It is in the list
+                        // before the view is shown, so that it doesn't push today down afterwards.
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding()
-                            .onAppear { daysLoaded += 14 }
+                            .onAppear {
+                                dayStarts.showsProgress = true
+                                if isSettled { daysLoaded += 14 }
+                            }
+                            .onDisappear { dayStarts.showsProgress = false }
                     }
                     ForEach(days, id: \.self) { day in
                         let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayStart(of: day))
@@ -282,14 +287,17 @@ struct DayView: View {
         guard !Task.isCancelled else { return }
         isSettled = true
         shell.dayReady = true
+        // Few enough rows that the start of the list is in view already.
+        if dayStarts.showsProgress { daysLoaded += 14 }
         await hold(shell.dayInView ?? today, proxy: proxy)
     }
 
-    /// Keeps the day in place for a second after the view has appeared, while the list still works out the
+    /// Keeps the day in place for a few seconds after the view has appeared, while the list still works out the
     /// heights of the days above it. A finger on the list ends it.
     private func hold(_ day: LocalDay, proxy: ScrollViewProxy) async {
         dayStarts.isMoved = false
-        for _ in 0..<30 {
+        let end = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < end {
             try? await Task.sleep(for: .milliseconds(33))
             guard !Task.isCancelled, !dayStarts.isMoved else { return }
             if let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) >= 1 {
@@ -374,6 +382,8 @@ final class DayStarts {
     var contentHeight: CGFloat = 0
     /// Whether the user, or a jump to another day, has moved the list since it appeared.
     var isMoved = false
+    /// Whether the spinner above the oldest loaded day is laid out.
+    var showsProgress = false
     /// How far down today the current-time line is.
     var now: CGFloat?
 }

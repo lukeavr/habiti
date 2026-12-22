@@ -224,8 +224,8 @@ struct RootView: View {
                 addButtonLayer(in: geometry)
             }
             .background {
-                // Behind iPad's tab bar, above the screens. The lists have their own grey background.
-                if !isCompact { Color.clear.habitiBackground(list: shell.selection == .settings, grouped: shell.selection == .settings) }
+                // Behind iPad's tab bar, above the screens. Statistics and Settings are grey.
+                if !isCompact { Color.clear.habitiBackground(list: shell.selection == .settings, grouped: shell.selection != .habits) }
             }
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size

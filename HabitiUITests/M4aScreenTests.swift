@@ -166,6 +166,7 @@ final class M4aScreenTests: XCTestCase {
         XCTAssertFalse(element(app, "row.Walk").exists)
         sleep(1)
         // Day view opens on today again, as on a fresh open (LCH-04).
+        screenshot(app, "97a Opened on today after the restore")
         XCTAssertTrue(element(app, "day.header.today").exists)
         XCTAssertLessThan(element(app, "day.line.today").frame.minY - element(app, "habits.period").frame.maxY, 60)
         teeth.tap()
