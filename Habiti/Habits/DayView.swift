@@ -490,12 +490,13 @@ struct DaySection: View {
 
     /// The log screen, when it was opened from this row on iPad (IPD-04). On iPhone it is a sheet.
     private func popover(for habit: Habit, row: Int) -> Binding<LogTarget?> {
-        Binding {
-            guard horizontalSizeClass == .regular, let target = logTarget,
-                  target.habit.id == habit.id, target.day == day, target.row == row else { return nil }
-            return target
-        } set: { target in
-            if target == nil { logTarget = nil }
+        // Read here rather than in the binding, so that the row is drawn again when it changes.
+        let target = logTarget
+        let isHere = horizontalSizeClass == .regular && target?.habit.id == habit.id && target?.day == day && target?.row == row
+        return Binding {
+            isHere ? target : nil
+        } set: { new in
+            if new == nil { logTarget = nil }
         }
     }
 

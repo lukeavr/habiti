@@ -4,7 +4,8 @@ import XCTest
 /// workflow, with iPad as the device and HabitiUITests/PadTests as the only test.
 final class PadTests: XCTestCase {
     override func setUpWithError() throws {
-        continueAfterFailure = false
+        // One run shows every screen, even when the first has a problem.
+        continueAfterFailure = true
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "These screens are for iPad.")
     }
 
