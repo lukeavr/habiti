@@ -298,6 +298,12 @@ final class LaunchTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         sleep(1)
 
+        // The days don't get in the way of scrolling.
+        let before = day.frame.minY
+        app.swipeDown()
+        sleep(1)
+        XCTAssertNotEqual(day.exists ? day.frame.minY : .infinity, before)
+
         picker.buttons["Year"].tap()
         sleep(1)
         screenshot(app, "53 Year")

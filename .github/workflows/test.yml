@@ -53,12 +53,27 @@ jobs:
           set -o pipefail
           only=()
           for test in $ONLY; do only+=("-only-testing:$test"); done
+          # Temporary, to find why Settings sometimes stops responding: says what a busy app is doing.
+          (
+            count=0
+            while sleep 6; do
+              pid=$(pgrep -x Habiti | tail -1) || continue
+              cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
+              echo "BUSY $pid ${cpu:-0}"
+              if [ "${cpu:-0}" -gt 70 ]; then count=$((count + 1)); else count=0; fi
+              if [ "$count" -eq 3 ]; then
+                sample "$pid" 2 -mayDie -file /tmp/sample.txt >/dev/null 2>&1 || true
+                echo "SAMPLE-BEGIN"; head -c 60000 /tmp/sample.txt; echo "SAMPLE-END"
+              fi
+            done
+          ) &
           xcodebuild test \
             -project Habiti.xcodeproj \
             -scheme Habiti \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -resultBundlePath build/Test.xcresult \
             ${only[@]+"${only[@]}"} \
+            -test-iterations ${{ inputs.only && '3' || '1' }} \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Export the screenshots

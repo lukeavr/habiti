@@ -137,9 +137,15 @@ private struct DayCallout: ViewModifier {
         } else {
             content
                 .contentShape(.rect)
-                // Lifting the finger after a long press counts as a tap too, and only shows the callout.
-                .onTapGesture { if !shown { shell.openDay(overview.day) } }
-                .onLongPressGesture(minimumDuration: 0.35) { shown = true }
+                // One gesture for both, so lifting the finger after a long press isn't a tap as well.
+                .gesture(
+                    LongPressGesture(minimumDuration: 0.35).exclusively(before: TapGesture()).onEnded { value in
+                        switch value {
+                        case .first: shown = true
+                        case .second: shell.openDay(overview.day)
+                        }
+                    }
+                )
                 .popover(isPresented: $shown) {
                     Text(Wording.dayCallout(overview))
                         .font(.subheadline.weight(.medium))
