@@ -211,15 +211,14 @@ struct RootView: View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
             ZStack(alignment: .bottom) {
+                // iPadOS's tab bar fills the window, so it goes behind the screens: in front of them, its
+                // empty pages would take every tap. The screens start under the bar, so they never cover it.
+                if !isCompact { tabBar.ignoresSafeArea(edges: .bottom) }
                 pager(width: width)
                     // On iPad the screens start under the tab bar at the top (IPD-01).
                     .padding(.top, isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0))
                     .gesture(screenSwipe(width: width))
-                if isCompact {
-                    navigationBar(in: geometry)
-                } else {
-                    tabBar.ignoresSafeArea(edges: .bottom)
-                }
+                if isCompact { navigationBar(in: geometry) }
             }
             .overlay {
                 addButtonLayer(in: geometry)
@@ -396,7 +395,7 @@ struct RootView: View {
     }
 
     /// iPadOS's tab bar on its own (IPD-01). Its pages are empty: the screens themselves live in the pager
-    /// behind it.
+    /// in front of it.
     private var tabBar: some View {
         TabView(selection: tabSelection) {
             Tab(AppTab.statistics.title, systemImage: AppTab.statistics.symbol, value: AppTab.statistics) {
@@ -633,7 +632,7 @@ enum BuildInfo {
 
 /// SwiftUI on iOS has no way to make a tab's page transparent, and UIKit gives each page an opaque
 /// system background. This clears the backgrounds between an empty tab page and its tab bar
-/// controller, so the pager behind the tab bar shows through the glass, as content scrolls under it.
+/// controller, so that the app's own background shows behind the tab bar.
 private struct ClearTabPageBackground: UIViewRepresentable {
     func makeUIView(context: Context) -> ClearingView { ClearingView() }
     func updateUIView(_ uiView: ClearingView, context: Context) {}
