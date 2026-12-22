@@ -19,8 +19,9 @@ while sleep 5; do
   if [ "$waiting" -eq 4 ]; then
     echo "APP-SAMPLE $(ps -o %cpu= -p "$pid")% CPU, $line"
     sample "$pid" 2 -mayDie -file /tmp/sample.txt >/dev/null 2>&1
-    head -c 90000 /tmp/sample.txt
-    top -l 1 -n 12 -o cpu -stats pid,command,cpu,mem,state | head -30
+    sed '/^Binary Images/,$d' /tmp/sample.txt | head -c 90000
+    # The first of the two readings has no processor use yet.
+    top -l 2 -n 15 -o cpu -s 3 -stats pid,command,cpu,mem,state | tail -26
     echo "APP-SAMPLE-END"
   fi
 done

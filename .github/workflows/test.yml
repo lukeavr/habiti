@@ -46,7 +46,20 @@ jobs:
           xcrun simctl boot "${{ steps.simulator.outputs.udid }}" || true
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
 
-      - name: Build and run the tests
+      - name: Build the app and the tests
+        run: |
+          xcodebuild build-for-testing \
+            -project Habiti.xcodeproj \
+            -scheme Habiti \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Wait until the Mac is quiet
+        # Testing right after the build and the simulator's start made screen tests time out.
+        run: scripts/wait-until-quiet.sh
+
+      - name: Run the tests
         env:
           ONLY: ${{ inputs.only }}
         run: |
@@ -58,10 +71,12 @@ jobs:
           # Chosen tests run several times, to catch the ones that only fail sometimes.
           again=()
           if [ -n "$ONLY" ]; then again=(-test-iterations 8); fi
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project Habiti.xcodeproj \
             -scheme Habiti \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            -parallel-testing-enabled NO \
             -resultBundlePath build/Test.xcresult \
             ${only[@]+"${only[@]}"} \
             ${again[@]+"${again[@]}"} \

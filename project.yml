@@ -103,6 +103,9 @@ schemes:
       config: Debug
     test:
       config: Debug
+      # Xcode films every screen test by default, which GitHub's small Macs can't keep up with. The
+      # tests save the screenshots they need themselves.
+      captureScreenshotsAutomatically: false
       targets:
         - HabitiTests
         - HabitiUITests
