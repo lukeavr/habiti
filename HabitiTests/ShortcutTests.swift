@@ -143,11 +143,41 @@ struct ShortcutTests {
 
     // MARK: Set Habiti Background and the daily update
 
-    private var picture: Data {
+    private var picture: Data { picture(of: .systemTeal) }
+
+    private func picture(of colour: UIColor) -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80)).pngData { context in
-            UIColor.systemTeal.setFill()
+            colour.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 40, height: 80))
         }
+    }
+
+    /// MBG-06, M4-49.
+    @Test func matchBackgroundStaysOnWhenAShortcutChangesTheBackground() async throws {
+        let defaults = UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        func opened() -> Appearance { Appearance(defaults: defaults, directory: folder) }
+
+        // A shortcut that switches the wallpaper on switches Match background on too.
+        let first = opened()
+        first.choose(.pink)
+        try await first.setBackgroundFromShortcut(picture(of: .systemRed))
+        #expect(first.matchesBackground)
+        let red = RGBColor(first.accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
+
+        // A new image, with the app opened again in between, keeps it on and brings a new colour.
+        let second = opened()
+        try await second.setBackgroundFromShortcut(picture(of: .systemBlue))
+        #expect(second.matchesBackground)
+        let blue = RGBColor(second.accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
+        #expect(red.red > red.blue)
+        #expect(blue.blue > blue.red)
+        #expect(opened().matchesBackground)
+
+        // A preset chosen since then is kept.
+        second.choose(.green)
+        try await second.setBackgroundFromShortcut(picture(of: .systemRed))
+        #expect(!second.matchesBackground)
     }
 
     @Test func aShortcutSetsTheBackgroundAndSwitchesItOn() async throws {

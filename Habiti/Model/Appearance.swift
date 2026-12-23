@@ -280,9 +280,18 @@ final class Appearance {
     }
 
     /// Set Habiti Background (BG-03): switches the wallpaper on if needed, and saves the image.
+    ///
+    /// Match background stays on, with the colour of the new image. It also comes on when the shortcut is
+    /// what switches the wallpaper on. A preset chosen while the wallpaper was on is kept (MBG-06).
     func setBackgroundFromShortcut(_ data: Data) async throws {
         try await setBackground(data)
-        usesWallpaper = true
+        // The saved choices are read again, because iOS can start Habiti for a shortcut before the iPhone
+        // has first been unlocked, when they can't be read yet.
+        let matches = defaults.bool(forKey: Keys.matches) || !defaults.bool(forKey: Keys.wallpaper)
+        withAnimation(.easeInOut(duration: 0.3)) {
+            usesWallpaper = true
+            if matches { matchesBackground = true }
+        }
     }
 
     // MARK: Daily update (BG-04, BG-05)
