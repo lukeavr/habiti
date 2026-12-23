@@ -229,11 +229,11 @@ struct RootView: View {
                 // edges while screens and pages slide (BG-08). Without a wallpaper it is the background of
                 // the screen: Statistics and Settings are grey.
                 Color.clear.habitiBackground(grouped: shell.selection != .habits)
-                if !isCompact && appearance.showsWallpaper && shell.selection == .settings {
-                    // The strip behind iPad's tab bar matches the Settings page under it.
+                if appearance.showsWallpaper {
+                    // Settings has a little more tint. It fades in place instead of sliding with the page,
+                    // so there is no edge to see.
                     WallpaperListTint()
-                        .frame(height: tabBarBottom)
-                        .frame(maxHeight: .infinity, alignment: .top)
+                        .opacity(settingsShare(width: width))
                         .ignoresSafeArea()
                 }
             }
@@ -360,6 +360,11 @@ struct RootView: View {
     }
 
     // MARK: Pager
+
+    /// How much of Settings is on the screen, from 0 to 1.
+    private func settingsShare(width: CGFloat) -> Double {
+        Double(min(max(position - dragOffset / width - 1, 0), 1))
+    }
 
     private static func slide(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.35, bounce: 0.12)

@@ -521,12 +521,15 @@ private struct FrostedWallpaper: View {
     }
 }
 
-/// The extra tint of pages with grouped lists, because iOS draws their headings in grey.
+/// The extra tint of pages with grouped lists, because iOS draws their headings in grey. For Settings it is
+/// part of the still wallpaper, and fades in as Settings slides in.
 struct WallpaperListTint: View {
     @Environment(\.colorScheme) private var colorScheme
 
-    var body: some View {
-        colorScheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.35)
+    var body: some View { Self.colour(colorScheme) }
+
+    static func colour(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.35)
     }
 }
 
@@ -540,12 +543,14 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
     let image: UIImage?
     let windowSize: CGSize
     let tint: UIColor
+    let listTint: UIColor
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.picture.image = image
         controller.shade.backgroundColor = tint
+        controller.listShade.backgroundColor = listTint
         controller.windowSize = windowSize
         controller.place()
     }
@@ -557,6 +562,7 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
     final class Controller: UIViewController {
         let picture = UIImageView()
         let shade = UIView()
+        let listShade = UIView()
         var windowSize: CGSize = .zero
         /// The backgrounds that iOS gave the navigation stack, to put back when the wallpaper is switched off.
         private var cleared: [(view: UIView, colour: UIColor)] = []
@@ -570,6 +576,7 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
             picture.clipsToBounds = true
             view.addSubview(picture)
             view.addSubview(shade)
+            view.addSubview(listShade)
         }
 
         override func viewDidLayoutSubviews() {
@@ -611,6 +618,7 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
         private func showCopy(_ shown: Bool) {
             picture.isHidden = !shown
             shade.isHidden = !shown
+            listShade.isHidden = !shown
         }
 
         /// Lines the copy up with the still wallpaper, as seen once the page has arrived.
@@ -623,6 +631,7 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
             let frame = CGRect(origin: CGPoint(x: -across, y: -stack.y), size: windowSize)
             picture.frame = frame
             shade.frame = frame
+            listShade.frame = frame
         }
 
         /// UIKit gives a navigation stack and its pages an opaque background, which is white in Light mode.
@@ -659,10 +668,10 @@ private struct HabitiBackground: ViewModifier {
             .background {
                 if appearance.showsWallpaper {
                     if isOverWallpaper {
-                        ZStack {
-                            SlidingPageWallpaper(image: appearance.frosted, windowSize: appearance.windowSize, tint: baseTint)
-                            if list { WallpaperListTint() }
-                        }
+                        SlidingPageWallpaper(
+                            image: appearance.frosted, windowSize: appearance.windowSize, tint: baseTint,
+                            listTint: list ? UIColor(WallpaperListTint.colour(colorScheme)) : .clear
+                        )
                         .ignoresSafeArea()
                         .accessibilityHidden(true)
                     } else {
