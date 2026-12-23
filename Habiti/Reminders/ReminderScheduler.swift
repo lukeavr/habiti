@@ -28,6 +28,7 @@ final class ReminderScheduler: NSObject {
     @ObservationIgnored private weak var shell: ShellState?
     @ObservationIgnored private var settings: AppSettings?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var signalTask: Task<Void, Never>?
 
     func attach(store: HabitStore, settings: AppSettings, shell: ShellState) {
         self.store = store
@@ -93,6 +94,10 @@ final class ReminderScheduler: NSObject {
                 ))
             }
         }
+        // TRG-07: an automation has to be able to read a signal's title when previews are hidden too.
+        categories.insert(UNNotificationCategory(
+            identifier: Self.signalPrefix, actions: [], intentIdentifiers: [], options: [.hiddenPreviewsShowTitle]
+        ))
         center.setNotificationCategories(categories)
     }
 
@@ -102,6 +107,43 @@ final class ReminderScheduler: NSObject {
         case .oneHour: return String(localized: "Snooze 1 hour")
         case .thisEvening: return String(localized: "Snooze until this evening")
         }
+    }
+
+    // MARK: Signals for Shortcuts (spec 7.1)
+
+    nonisolated static let signalPrefix = "signal."
+    /// How long a signal stays in Notification Centre (TRG-07).
+    private static let signalLifetime: TimeInterval = 30
+
+    /// Sends a quiet notification for each trigger, in order, for an automation in Shortcuts to notice. It
+    /// has no sound, and the passive level doesn't light up the screen (TRG-07).
+    func send(_ triggers: [ShortcutTrigger]) {
+        let earlier = signalTask
+        signalTask = Task { [center] in
+            await earlier?.value
+            for trigger in triggers {
+                let content = UNMutableNotificationContent()
+                content.title = trigger.text
+                content.interruptionLevel = .passive
+                content.categoryIdentifier = Self.signalPrefix
+                content.threadIdentifier = Self.signalPrefix
+                // Without permission this fails, and the Settings page says so (TRG-08).
+                try? await center.add(UNNotificationRequest(identifier: Self.signalPrefix + UUID().uuidString, content: content, trigger: nil))
+            }
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.signalLifetime + 1))
+            await self?.clearSignals()
+        }
+    }
+
+    /// Takes signals out of Notification Centre: after about 30 seconds, or when Habiti runs again if iOS
+    /// paused it before then.
+    private func clearSignals() async {
+        let old = await center.deliveredNotifications()
+            .filter { $0.request.identifier.hasPrefix(Self.signalPrefix) && $0.date.timeIntervalSinceNow < -Self.signalLifetime }
+            .map(\.request.identifier)
+        center.removeDeliveredNotifications(withIdentifiers: old)
     }
 
     // MARK: Scheduling
@@ -119,6 +161,9 @@ final class ReminderScheduler: NSObject {
     /// Reschedules now, and waits until iOS has the new plan.
     func reschedule() async {
         guard let store, let settings else { return }
+        // Signals go first: iOS may pause Habiti as soon as this ends.
+        await signalTask?.value
+        await clearSignals()
         await updatePermission()
         let pending = await center.pendingNotificationRequests()
         let ours = pending.map(\.identifier).filter { $0.hasPrefix("slot.") || $0.hasPrefix("summary.") || $0.hasPrefix("snooze.") }
@@ -267,7 +312,8 @@ extension ReminderScheduler: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        // TRG-07: a signal stays quiet while Habiti is open too.
+        notification.request.identifier.hasPrefix(Self.signalPrefix) ? [.list] : [.banner, .list, .sound]
     }
 
     nonisolated func userNotificationCenter(

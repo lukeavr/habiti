@@ -290,10 +290,18 @@ struct TimelineTests {
         ])
     }
 
-    @Test("An expanded quiet stretch shows as a gap with the now line at its place")
+    @Test("DV-11 an opened quiet stretch keeps its text, above a gap with the now line at its place")
     func expanded() {
         let items = TimelineLayout.layout(times: [t(8, 0), t(12, 0)], dayStart: .midnight, now: t(10, 0), expanded: [480])
-        #expect(items[2...4] == [.gap(minutes: 120), .now(t(10, 0)), .gap(minutes: 120)])
+        #expect(items[2...5] == [.openQuiet(key: 480, hours: 4), .gap(minutes: 120), .now(t(10, 0)), .gap(minutes: 120)])
+    }
+
+    @Test("M4-65 the last quiet hours of the day keep their text when they are opened")
+    func lastStretchOpened() {
+        let closed = TimelineLayout.layout(times: [t(21, 45)], dayStart: .midnight, now: t(14, 0))
+        #expect(closed.last == .quiet(key: 1_305, hours: 2, containsNow: false))
+        let opened = TimelineLayout.layout(times: [t(21, 45)], dayStart: .midnight, now: t(14, 0), expanded: [1_305])
+        #expect(opened.suffix(2) == [.openQuiet(key: 1_305, hours: 2), .gap(minutes: 135)])
     }
 
     @Test("Habits less than 30 minutes apart each keep their own place")

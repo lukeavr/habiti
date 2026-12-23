@@ -65,6 +65,7 @@ extension HabitStore {
         celebrations = []
         toast = nil
         invalidate()
+        restoreTriggers(backup.settings.triggers ?? [])
         // Milestones reached before the backup aren't celebrated again (BAK-06).
         checkMilestones(silently: true)
         // Reminders are scheduled afresh for the restored habits.

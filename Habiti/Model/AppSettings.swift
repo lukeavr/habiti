@@ -38,6 +38,7 @@ final class AppSettings {
         eveningSummaryMinutes = defaults.object(forKey: Keys.eveningSummaryTime) as? Int ?? 20 * 60
         let snoozes = defaults.stringArray(forKey: Keys.snoozeOptions) ?? ReminderPlanner.Snooze.allCases.map(\.rawValue)
         snoozeOptions = Set(snoozes.compactMap(ReminderPlanner.Snooze.init(rawValue:)))
+        triggers = Self.decode(ShortcutTriggers.self, defaults.data(forKey: Keys.triggers)) ?? ShortcutTriggers()
         if let id = defaults.string(forKey: Keys.deviceID) {
             deviceID = id
         } else {
@@ -69,6 +70,7 @@ final class AppSettings {
         static let eveningSummary = "notifications.eveningSummary"
         static let eveningSummaryTime = "notifications.eveningSummaryMinutes"
         static let snoozeOptions = "notifications.snooze"
+        static let triggers = "shortcuts.triggers"
     }
 
     // MARK: Haptics and sound (device settings, FP7)
@@ -104,6 +106,12 @@ final class AppSettings {
     /// Which snooze options reminders offer.
     var snoozeOptions: Set<ReminderPlanner.Snooze> {
         didSet { defaults.set(ReminderPlanner.Snooze.allCases.filter(snoozeOptions.contains).map(\.rawValue), forKey: Keys.snoozeOptions) }
+    }
+
+    /// The Shortcuts triggers, and which have sent their signal today (spec 7.1). `HabitStore` changes them,
+    /// because what they wait for depends on the habits.
+    var triggers: ShortcutTriggers {
+        didSet { defaults.set(try? JSONEncoder().encode(triggers), forKey: Keys.triggers) }
     }
 
     /// The name used in the greeting, 0 to 30 characters (ONB-02).
@@ -235,12 +243,14 @@ final class AppSettings {
         saved.eveningSummary = eveningSummaryOn
         saved.eveningSummaryMinutes = eveningSummaryMinutes
         saved.snoozeOptions = ReminderPlanner.Snooze.allCases.filter(snoozeOptions.contains).map(\.rawValue)
+        saved.triggers = triggers.all
         saved.appearanceMode = appearance.mode.rawValue
         saved.accent = appearance.preset.rawValue
         return saved
     }
 
     /// Puts back the settings of a backup. One that is missing or unknown goes back to its default.
+    /// `HabitStore.restoreTriggers` does the Shortcuts triggers.
     func restore(_ saved: Backup.Settings, appearance: Appearance) {
         userName = saved.userName ?? ""
         weekStart = saved.weekStart
@@ -281,6 +291,7 @@ final class AppSettings {
         eveningSummaryOn = true
         eveningSummaryMinutes = 20 * 60
         snoozeOptions = Set(ReminderPlanner.Snooze.allCases)
+        triggers = ShortcutTriggers()
         // Last, because it brings onboarding back.
         onboardingDone = false
     }

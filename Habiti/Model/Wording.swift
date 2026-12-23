@@ -114,6 +114,11 @@ enum Wording {
         value.formatted(.percent.precision(.fractionLength(0)))
     }
 
+    /// "Today, 25%", the name of a percentage trigger (SET-06).
+    static func todayReached(_ percentage: Int) -> String {
+        String(localized: "Today, \(percent(Double(percentage) / 100))")
+    }
+
     /// "2 more weeks of data needed." (STA-04, M3-05).
     static func weeksNeeded(_ count: Int) -> String {
         String(localized: "\(count) more weeks of data needed.")

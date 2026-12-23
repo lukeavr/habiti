@@ -35,7 +35,8 @@ final class AppEnvironment {
         if testing {
             let folder = URL.temporaryDirectory.appending(path: "UITestBackground", directoryHint: .isDirectory)
             try? FileManager.default.removeItem(at: folder)
-            appearance = Appearance(defaults: defaults, directory: folder)
+            // iOS shows a notice when the icon follows the sample wallpaper, which would be in the way.
+            appearance = Appearance(defaults: defaults, directory: folder, changesIcon: !arguments.contains("-sampleWallpaper"))
         } else {
             appearance = Appearance(defaults: defaults)
         }
@@ -69,6 +70,7 @@ final class AppEnvironment {
             reminders.refresh()
             widgets.refresh()
         }
+        store.onSignals = { [reminders] in reminders.send($0) }
         // WID-02: iOS may start Habiti in the background for a tap in the Today widget.
         WidgetTaps.handler = { [unowned self] habit, day, slot in
             store.tapFromWidget(habitID: habit, day: day, slot: slot)

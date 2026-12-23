@@ -638,36 +638,43 @@ struct DaySection: View {
             // The timeline grows with the gap, so rows never overlap or shrink (DV-03, FD5).
             Color.clear.frame(height: min(max(CGFloat(minutes) * 0.4, 8), 60))
         case .quiet(let key, let hours, let containsNow):
-            Button {
-                withAnimation(.snappy) { _ = expanded.insert(key) }
-            } label: {
-                HStack(spacing: 8) {
-                    if !typeSize.isAccessibilitySize { Color.clear.frame(width: 56, height: 1) }
-                    VStack(alignment: .leading, spacing: 6) {
-                        DottedLine()
-                        if containsNow, let now {
-                            NowLine(time: now)
-                        }
-                        Text("\(hours) quiet hours")
-                            .font(.caption)
-                            .foregroundStyle(Color.habitiSecondary)
-                        DottedLine()
-                    }
+            quietHours(key: key, hours: hours, isOpen: false, now: containsNow ? now : nil)
+                .background {
+                    if containsNow { nowAnchor }
                 }
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("\(hours) quiet hours"))
-            .accessibilityHint(Text("Shows these hours in full."))
-            .background {
-                if containsNow { nowAnchor }
-            }
+        case .openQuiet(let key, let hours):
+            quietHours(key: key, hours: hours, isOpen: true, now: nil)
         case .now(let time):
             NowLine(time: time)
                 .padding(.vertical, 6)
                 .background { nowAnchor }
         }
+    }
+
+    /// "3 quiet hours" with its dotted lines (DV-11). A tap opens the stretch, and another closes it.
+    private func quietHours(key: Int, hours: Int, isOpen: Bool, now: WallClockTime?) -> some View {
+        Button {
+            withAnimation(.snappy) {
+                if isOpen { _ = expanded.remove(key) } else { _ = expanded.insert(key) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if !typeSize.isAccessibilitySize { Color.clear.frame(width: 56, height: 1) }
+                VStack(alignment: .leading, spacing: 6) {
+                    DottedLine()
+                    if let now { NowLine(time: now) }
+                    Text("\(hours) quiet hours")
+                        .font(.caption)
+                        .foregroundStyle(Color.habitiSecondary)
+                    if !isOpen { DottedLine() }
+                }
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("\(hours) quiet hours"))
+        .accessibilityHint(isOpen ? Text("Hides these hours again.") : Text("Shows these hours in full."))
     }
 
     /// Where Day view scrolls to for "now" (DV-07).

@@ -303,7 +303,7 @@ struct StoreTests {
     @Test func backgroundIsFrostedAndMatched() async throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let appearance = Appearance(defaults: UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!, directory: folder)
+        let appearance = Appearance(defaults: UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!, directory: folder, changesIcon: false)
         appearance.useWallpaper(true)
         try await appearance.setBackground(SampleWallpaper.data())
         #expect(appearance.image != nil && appearance.frosted != nil)

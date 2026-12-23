@@ -180,6 +180,37 @@ struct ShortcutTests {
         #expect(!second.matchesBackground)
     }
 
+    /// MBG-05, M4-61.
+    @Test func theIconFollowsTheWallpaperUntilAPresetIsPicked() async throws {
+        let defaults = UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        func opened() -> Appearance { Appearance(defaults: defaults, directory: folder, changesIcon: false) }
+        let appearance = opened()
+        appearance.choose(.pink)
+        #expect(appearance.iconPreset == .pink)
+        try await appearance.setBackgroundFromShortcut(picture(of: .systemBlue))
+        #expect(appearance.iconPreset == .blue)
+        // It is still so when Habiti opens again, which is when the icon changes.
+        #expect(opened().iconPreset == .blue)
+        try await appearance.setBackgroundFromShortcut(picture(of: .gray))
+        #expect(appearance.iconPreset == .graphite)
+
+        // A preset stays, also with a new wallpaper, until Match background is chosen.
+        appearance.choose(.green)
+        try await appearance.setBackgroundFromShortcut(picture(of: .systemBlue))
+        #expect(appearance.iconPreset == .green)
+        appearance.chooseMatchBackground()
+        #expect(appearance.iconPreset == .blue)
+        appearance.useWallpaper(false)
+        #expect(appearance.iconPreset == .green)
+
+        // Switching the wallpaper on in Settings does the same as the shortcut.
+        appearance.useWallpaper(true)
+        #expect(appearance.iconPreset == .green, "no photo yet")
+        try await appearance.setBackground(picture(of: .systemBlue))
+        #expect(appearance.iconPreset == .blue)
+    }
+
     @Test func aShortcutSetsTheBackgroundAndSwitchesItOn() async throws {
         let appearance = TestStore.appearance()
         try await appearance.setBackgroundFromShortcut(picture)

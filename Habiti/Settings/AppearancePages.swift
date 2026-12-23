@@ -31,18 +31,14 @@ struct AppearancePage: View {
 
             Section("App icon") {
                 HStack(spacing: 14) {
-                    AppIconPreview(color: appearance.preset.color)
+                    AppIconPreview(color: appearance.iconPreset.color)
                         .frame(width: 60, height: 60)
-                    Text(appearance.matchesBackground
-                         ? "The icon stays on your last colour, because iOS only allows icons that are built into the app."
+                    // MBG-05
+                    Text(appearance.iconFollowsWallpaper
+                         ? "The app icon takes the closest of the eight colours to your background. iOS shows a short notice when it changes."
                          : "The app icon changes to match. iOS shows a short notice each time.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                }
-                if appearance.matchesBackground {
-                    // MBG-05
-                    Button("Use nearest icon colour (\(appearance.nearestPreset.title))") { appearance.useNearestIcon() }
-                        .accessibilityIdentifier("appearance.nearestIcon")
                 }
             }
 
@@ -299,39 +295,15 @@ struct BackgroundPage: View {
 /// How to make the daily automation (BG-04). Apps can't create automations themselves, so the steps are
 /// done once by hand.
 struct DailyWallpaperGuide: View {
-    @Environment(\.openURL) private var openURL
-
-    private static let steps: [LocalizedStringKey] = [
-        "Open **Shortcuts** and tap **Automation**.",
-        "Tap **+**, then **Time of Day**.",
-        "Set the time to **10:15**, and choose **Daily** and **Run Immediately**. Tap **Next**.",
-        "Tap **New Blank Automation**, and add the action **Get Wallpaper**.",
-        "Add the action **Set Habiti Background**. It takes the image from the action above it.",
-        "Tap **✓**. To try it now, open the automation and tap the play button.",
-    ]
-
     var body: some View {
-        HabitiForm {
-            Section {
-                ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(verbatim: "\(index + 1)")
-                            .font(.headline.monospacedDigit())
-                            .foregroundStyle(Color.habitiAccent)
-                        Text(step)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            } footer: {
-                Text("You do this once. After that, Habiti's background changes with your wallpaper every day.")
-            }
-            Section {
-                Button("Open Shortcuts", systemImage: "arrow.up.forward.app") {
-                    if let url = URL(string: "shortcuts://") { openURL(url) }
-                }
-                .accessibilityIdentifier("guide.open")
-            }
-        }
+        ShortcutsGuide(steps: [
+            "Open **Shortcuts** and tap **Automation**.",
+            "Tap **+**, then **Time of Day**.",
+            "Set the time to **10:15**, and choose **Daily** and **Run Immediately**. Tap **Next**.",
+            "Tap **New Blank Automation**, and add the action **Get Wallpaper**.",
+            "Add the action **Set Habiti Background**. It takes the image from the action above it.",
+            "Tap **✓**. To try it now, open the automation and tap the play button.",
+        ], note: "You do this once. After that, Habiti's background changes with your wallpaper every day.")
         .navigationTitle("Daily wallpaper")
         .navigationBarTitleDisplayMode(.inline)
     }

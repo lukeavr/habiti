@@ -10,6 +10,10 @@ enum SettingsPage: Hashable {
     case holiday
     case logging
     case notifications
+    case triggers
+    case trigger(UUID)
+    case addTrigger
+    case triggerGuide
     case calendar
     case appearance
     case background
@@ -18,6 +22,14 @@ enum SettingsPage: Hashable {
     case data
     case about
     case feedbackLab
+
+    /// Whether the page is in the Settings list. The others open from one of those pages.
+    var isInList: Bool {
+        switch self {
+        case .background, .feedbackLab, .trigger, .addTrigger, .triggerGuide: return false
+        default: return true
+        }
+    }
 }
 
 /// Settings (spec 4.17): the grouped list of the iOS Settings app, with a summary value on each
@@ -86,6 +98,7 @@ struct SettingsScreen: View {
             Section {
                 row(.logging, "Logging", icon: "hand.tap.fill", id: "logging")
                 row(.notifications, "Notifications", icon: "bell.badge.fill", value: reminders.permission == .allowed ? String(localized: "On") : String(localized: "Off"), id: "notifications")
+                row(.triggers, "Shortcuts triggers", icon: "bolt.fill", value: settings.triggers.countOn == 0 ? String(localized: "Off") : String(localized: "\(settings.triggers.countOn) on"), id: "triggers")
                 row(.calendar, "Calendar", icon: "calendar", id: "calendar")
                 row(.appearance, "Appearance", icon: "paintpalette.fill", value: appearance.matchesBackground ? String(localized: "Match background") : appearance.preset.title, id: "appearance")
                 row(.haptics, "Haptics and sound", icon: "speaker.wave.2.fill", value: settings.soundStyle.title, id: "haptics")
@@ -110,6 +123,10 @@ struct SettingsScreen: View {
             case .holiday: HolidayPage()
             case .logging: LoggingPage()
             case .notifications: NotificationSettingsPage()
+            case .triggers: TriggersPage()
+            case .trigger(let id): TriggerPage(id: id)
+            case .addTrigger: AddTriggerPage()
+            case .triggerGuide: TriggerGuide()
             case .calendar: CalendarPage()
             case .appearance: AppearancePage()
             case .background: BackgroundPage()
@@ -122,8 +139,7 @@ struct SettingsScreen: View {
         }
         .clearsTabBar()
         .onAppear {
-            // Pages that open from another page aren't in the list.
-            if !isWide && page != .background && page != .feedbackLab { shell.settingsPage = page }
+            if !isWide && page.isInList { shell.settingsPage = page }
         }
     }
 

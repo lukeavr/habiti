@@ -89,6 +89,7 @@ final class Appearance {
         static let wallpaper = "appearance.wallpaper"
         static let frost = "appearance.frost"
         static let matches = "appearance.matchBackground"
+        static let iconFollows = "appearance.iconFollowsWallpaper"
         static let background = "appearance.backgroundDetails"
         static let dailyUpdate = "appearance.dailyUpdate"
         static let dailySince = "appearance.dailyUpdateSince"
@@ -111,6 +112,9 @@ final class Appearance {
         usesWallpaper = defaults.bool(forKey: Keys.wallpaper)
         frost = defaults.string(forKey: Keys.frost).flatMap(FrostLevel.init(rawValue:)) ?? .standard
         matchesBackground = defaults.bool(forKey: Keys.matches)
+        // Before this setting existed, the icon only followed a preset.
+        iconFollowsWallpaper = defaults.object(forKey: Keys.iconFollows) as? Bool
+            ?? (defaults.bool(forKey: Keys.matches) && defaults.bool(forKey: Keys.wallpaper))
         reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         updatesDaily = defaults.bool(forKey: Keys.dailyUpdate)
         dailySince = defaults.object(forKey: Keys.dailySince) as? Date
@@ -144,7 +148,7 @@ final class Appearance {
 
     // MARK: Accent colour (spec 2.4, 4.18.1)
 
-    /// The last preset chosen. The app icon follows it.
+    /// The last preset chosen.
     private(set) var preset: AccentPreset
 
     /// The ninth choice, Match background. Only offered with a wallpaper (MBG-01).
@@ -157,7 +161,8 @@ final class Appearance {
         matchesBackground = false
         self.preset = preset
         defaults.set(preset.rawValue, forKey: Keys.accent)
-        setIcon(preset)
+        iconFollowsWallpaper = false
+        updateIcon()
     }
 
     /// Puts back the mode and preset of a backup. The wallpaper and Match background belong to this
@@ -167,12 +172,14 @@ final class Appearance {
         guard preset != self.preset else { return }
         self.preset = preset
         defaults.set(preset.rawValue, forKey: Keys.accent)
-        setIcon(preset)
+        updateIcon()
     }
 
     func chooseMatchBackground() {
         guard usesWallpaper else { return }
         matchesBackground = true
+        iconFollowsWallpaper = true
+        updateIcon()
     }
 
     /// The colour of rings, fills, heat maps, the + button and the selected tab.
@@ -203,15 +210,30 @@ final class Appearance {
         return UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 
-    /// The bundled icon closest in hue to the matched colour (MBG-05).
-    var nearestPreset: AccentPreset {
-        details?.matched.map { AccentPreset.nearest(to: $0.light) } ?? .graphite
+    // MARK: App icon (MBG-05)
+
+    /// Whether the icon takes the colour of the wallpaper. On from the moment the wallpaper is switched on
+    /// or Match background is chosen, and off when a preset is picked.
+    private(set) var iconFollowsWallpaper: Bool {
+        didSet { defaults.set(iconFollowsWallpaper, forKey: Keys.iconFollows) }
     }
 
-    /// Use nearest icon colour: changes the icon once, without changing the accent.
-    func useNearestIcon() {
-        setIcon(nearestPreset)
+    /// The colour the icon should have: the bundled one closest in hue to the wallpaper, Graphite for an
+    /// almost grey image, or else the preset.
+    var iconPreset: AccentPreset {
+        guard iconFollowsWallpaper, usesWallpaper, let details else { return preset }
+        return details.matched.map { AccentPreset.nearest(to: $0.light) } ?? .graphite
     }
+
+    /// Changes the icon when its colour is out of date. iOS shows a notice, so this waits until Habiti is
+    /// open and the welcome has gone; `RootView` calls it then.
+    func updateIcon() {
+        guard UIApplication.shared.applicationState != .background, !waitsWithIcon else { return }
+        setIcon(iconPreset)
+    }
+
+    /// True while the welcome covers the app.
+    @ObservationIgnored var waitsWithIcon = false
 
     /// The icon to change to, while iOS is still busy with an earlier change.
     @ObservationIgnored private var nextIcon: AccentPreset?
@@ -281,12 +303,14 @@ final class Appearance {
     func useWallpaper(_ on: Bool) {
         guard on != usesWallpaper else { return }
         usesWallpaper = on
+        iconFollowsWallpaper = on
         if !on {
             // Turning the option off deletes the image (BG-07), and the accent goes back to the last
             // preset (MBG-01).
             matchesBackground = false
             updatesDaily = false
             removeImage()
+            updateIcon()
         }
     }
 
@@ -299,6 +323,7 @@ final class Appearance {
             try BackgroundImage.prepare(data, longestSide: longest, level: level)
         }.value
         try save(prepared, updatedAt: .now)
+        updateIcon()
     }
 
     /// Set Habiti Background (BG-03): switches the wallpaper on if needed, and saves the image.
@@ -310,10 +335,15 @@ final class Appearance {
         // The saved choices are read again, because iOS can start Habiti for a shortcut before the iPhone
         // has first been unlocked, when they can't be read yet.
         let matches = defaults.bool(forKey: Keys.matches) || !defaults.bool(forKey: Keys.wallpaper)
+        // The same goes for the icon.
+        let followed = defaults.object(forKey: Keys.iconFollows) as? Bool ?? matches
+        let follows = followed || !defaults.bool(forKey: Keys.wallpaper)
         withAnimation(.easeInOut(duration: 0.3)) {
             usesWallpaper = true
             if matches { matchesBackground = true }
         }
+        iconFollowsWallpaper = follows
+        updateIcon()
     }
 
     // MARK: Daily update (BG-04, BG-05)
@@ -382,12 +412,12 @@ final class Appearance {
 
     /// Back to the first-launch look, for Delete all data (SET-01) and UI tests.
     func reset() {
+        // The colour first, so that the icon changes once.
+        choose(.teal)
         useWallpaper(false)
         removeImage()
-        matchesBackground = false
         frost = .standard
         mode = .system
-        choose(.teal)
     }
 }
 

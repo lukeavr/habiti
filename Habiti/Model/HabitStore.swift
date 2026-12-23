@@ -67,6 +67,8 @@ final class HabitStore {
 
     /// Called after any change to habits or logs, so reminders are rescheduled (NTF-02, EVE-02).
     @ObservationIgnored var onChange: () -> Void = {}
+    /// Sends the signals of Shortcuts triggers (TRG-05).
+    @ObservationIgnored var onSignals: ([ShortcutTrigger]) -> Void = { _ in }
     /// Plays haptics and sounds. Replaced in tests.
     @ObservationIgnored var feedback: any FeedbackPlaying = FeedbackPlayer.shared
 
@@ -650,6 +652,8 @@ final class HabitStore {
         let afterStreaks = after.streaks(today: today)
         completionCount += 1
         defer { onChange() }
+        // Every source sends signals (TRG-05).
+        checkTriggers(habit, day: day, before: before.history)
 
         var milestone = Milestones.reached(before: before.streaks.currentPerfect, after: afterStreaks.currentPerfect)
         if let value = milestone, let start = afterStreaks.currentPerfectStart, wasShown(habit, value: value, start: start) {
@@ -763,6 +767,7 @@ final class HabitStore {
         } catch {
             assertionFailure("Save failed: \(error)")
         }
+        if habit == nil { removeTriggersOfDeletedHabits() }
         onChange()
     }
 

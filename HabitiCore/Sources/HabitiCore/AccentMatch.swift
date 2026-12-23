@@ -112,7 +112,7 @@ public enum AccentPreset: String, Sendable, Hashable, Codable, CaseIterable {
         }
     }
 
-    /// The preset closest in hue, for Use nearest icon colour (MBG-05). A grey gives Graphite.
+    /// The preset closest in hue, for the app icon (MBG-05). A grey gives Graphite.
     public static func nearest(to color: RGBColor) -> AccentPreset {
         let target = color.oklch
         guard target.chroma >= AccentMatcher.greyChroma else { return .graphite }

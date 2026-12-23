@@ -32,7 +32,9 @@ struct NavigationBar: View {
                     .transaction { $0.animation = nil }
             }
         }
-        .frame(width: width, height: Self.height)
+        // This frame can be narrower than what is drawn while the width animates. The extra goes to the right,
+        // so the left edge never moves (NAV-11).
+        .frame(width: width, height: Self.height, alignment: .leading)
         .overlay { options }
         // A finger that moves takes the disc along. That cancels the tap on the option it started on.
         .coordinateSpace(.named(Self.space))
