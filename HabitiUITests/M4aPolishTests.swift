@@ -84,6 +84,24 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertTrue(shown.contains { $0.contains("Match background") }, shown.joined(separator: " | "))
     }
 
+    /// PRF-06: the last habit of the day brings the perfect day celebration, after the streak milestone that
+    /// the same tap reaches.
+    @MainActor
+    func testPerfectDay() throws {
+        let app = launch(["-milestoneHabit"])
+        element(app, "row.Milestone test").tap()
+        let next = app.buttons["celebration.continue"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        screenshot(app, "140 Streak milestone")
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        screenshot(app, "141 Perfect day")
+        app.buttons["celebration.continue"].firstMatch.tap()
+        XCTAssertTrue(element(app, "celebration").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "row.Milestone test").isHittable)
+    }
+
     /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.
     @MainActor
     func testDarkWallpaper() throws {

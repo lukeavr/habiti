@@ -323,6 +323,41 @@ struct StoreTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
+    /// PRF-06: the last habit of today brings the perfect day celebration, once a day.
+    @Test func perfectDayIsCelebratedOnce() throws {
+        let store = try makeStore()
+        for name in ["Read", "Walk"] {
+            var draft = HabitDraft(today: store.today)
+            draft.name = name
+            _ = store.create(from: draft)
+        }
+        let habits = store.allHabits()
+        store.perform(.markSlot(nil), on: habits[0], day: store.today)
+        #expect(store.celebrations.isEmpty && store.lastFeedback?.moment != .perfectDay)
+        store.perform(.markSlot(nil), on: habits[1], day: store.today)
+        #expect(store.isPerfectDay(store.today))
+        #expect(store.overview(of: store.today, today: store.today).isPerfect)
+        #expect(store.lastFeedback?.moment == .perfectDay)
+        #expect(store.celebrations.map(\.isPerfectDay) == [true] && store.celebrations.first?.value == 2)
+        // Undone and done again, or opened again: not a second time.
+        store.perform(.unmarkSlot(nil), on: habits[1], day: store.today)
+        store.perform(.markSlot(nil), on: habits[1], day: store.today)
+        store.checkMilestones()
+        #expect(store.celebrations.count == 1)
+    }
+
+    /// PRF-06: finished from a reminder or a widget, it waits until Habiti opens.
+    @Test func perfectDayFromAReminderWaits() throws {
+        let store = try makeStore()
+        var draft = HabitDraft(today: store.today)
+        draft.name = "Read"
+        let habit = store.create(from: draft)
+        store.perform(.markSlot(nil), on: habit, day: store.today, source: .notification)
+        #expect(store.celebrations.isEmpty)
+        store.checkMilestones()
+        #expect(store.celebrations.map(\.isPerfectDay) == [true] && store.celebrations.first?.playsFeedback == true)
+    }
+
     /// BG-10: text on Habits is white over a dark wallpaper, in Light mode too.
     @Test func textIsWhiteOverADarkWallpaper() async throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

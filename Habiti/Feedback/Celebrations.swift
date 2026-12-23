@@ -131,7 +131,7 @@ struct GlassRipple: View {
     }
 }
 
-/// The milestone celebration (spec 4.16, Figure 6): the accent colour rises up the screen, the
+/// The celebration of a streak milestone or a perfect day (spec 4.16, Figure 6): the accent colour rises up the screen, the
 /// digits roll to the new number, then the message and a glass Continue button appear. It never
 /// dismisses itself, but a tap anywhere closes it (MIL-02).
 struct MilestoneCelebrationView: View {
@@ -166,7 +166,9 @@ struct MilestoneCelebrationView: View {
                         .font(.system(size: 108, weight: .heavy, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText(value: Double(number)))
                         .foregroundStyle(showMessage ? Color.white : Color.primary)
-                    Text(Wording.streakUnitWord(celebration.value, unit: celebration.unit))
+                    Text(celebration.isPerfectDay
+                        ? Wording.habitsWord(celebration.value)
+                        : Wording.streakUnitWord(celebration.value, unit: celebration.unit))
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(showMessage ? Color.white : Color.primary)
                     if showMessage {
@@ -174,7 +176,7 @@ struct MilestoneCelebrationView: View {
                             Text(message)
                                 .font(.title2.weight(.bold))
                                 .multilineTextAlignment(.center)
-                            Text(celebration.isBest ? "Perfect streak · best ever" : "Perfect streak")
+                            Text(celebration.isPerfectDay ? "Perfect day" : celebration.isBest ? "Perfect streak · best ever" : "Perfect streak")
                                 .font(.subheadline)
                                 .opacity(0.85)
                         }
@@ -211,6 +213,7 @@ struct MilestoneCelebrationView: View {
     }
 
     private var message: String {
+        if celebration.isPerfectDay { return String(localized: "Every habit done today. Well done!") }
         let text = Wording.milestone(celebration.value, unit: celebration.unit, habit: celebration.habitName)
         return celebration.whileAway ? String(localized: "While you were away: \(text)") : text
     }
@@ -219,6 +222,8 @@ struct MilestoneCelebrationView: View {
         if celebration.whileAway {
             // MIL-05: reached outside the app, so the haptics and sound play now.
             FeedbackPlayer.shared.play(.moment(.milestone), settings: settings)
+        } else if celebration.playsFeedback {
+            FeedbackPlayer.shared.play(.moment(.perfectDay), settings: settings)
         }
         if reduceMotion {
             // MIL-03: a fade with the final number; haptics and sound still play.

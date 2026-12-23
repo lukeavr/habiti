@@ -267,8 +267,10 @@ struct RootView: View {
         }
         .fullScreenCover(item: celebration) { celebration in
             MilestoneCelebrationView(celebration: celebration) {
-                if !store.celebrations.isEmpty { store.celebrations.removeFirst() }
+                store.celebrations.removeAll { $0.id == celebration.id }
             }
+            // The next one in the queue starts from the beginning.
+            .id(celebration.id)
         }
         .onChange(of: shell.selection) { _, selection in
             // A swipe has already sent the screens on their way.
@@ -516,10 +518,8 @@ struct RootView: View {
     private var celebration: Binding<Celebration?> {
         Binding {
             showOnboarding || showWelcome ? nil : store.celebrations.first
-        } set: { value in
-            if value == nil, !store.celebrations.isEmpty {
-                store.celebrations.removeFirst()
-            }
+        } set: { _ in
+            // The celebration takes itself out of the queue, so that the next one isn't lost.
         }
     }
 
