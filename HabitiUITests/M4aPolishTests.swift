@@ -122,6 +122,8 @@ final class M4aPolishTests: XCTestCase {
         element(app, "tab.habits").tap()
         sleep(1)
         screenshot(app, "119 Frames of a swipe")
+        sleep(3)
+        screenshot(app, "119 The clock after a swipe")
         XCTAssertTrue(element(app, "swipeMeter").label.contains("frames"))
     }
 

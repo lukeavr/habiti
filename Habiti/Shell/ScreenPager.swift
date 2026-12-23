@@ -114,6 +114,11 @@ final class PagerMotion {
         ticker?.stop()
         ticker = nil
         meter.end()
+        // iOS chooses white or black for the clock from what is behind it. This makes it look again at the
+        // screen that has arrived.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.keyWindow?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+        }
     }
 
     private func frame(_ link: CADisplayLink) {
@@ -307,8 +312,9 @@ private struct ScreenPane<Content: View>: View {
         let away = frame.window.width * (1 - cover) * (tab == .statistics ? -1 : 1)
         let x = reduceMotion ? 0 : away
         let shape = WindowShape(frame: tab == .habits ? squareFrame : frame)
-        // Everything at the edge fades as the screen arrives, so that nothing is left at its corners.
-        let edge = reduceMotion || tab == .habits ? 0 : min((1 - cover) * 8, 1)
+        // The shadow and the line fade as the screen arrives, so that nothing is left at its corners, and as
+        // it leaves, so that nothing is left at the sides of Habits.
+        let edge = reduceMotion || tab == .habits ? 0 : min((1 - cover) * 8, cover * 16, 1)
         content
             .environment(\.isOverWallpaper, true)
             .environment(\.openPage, openPage)

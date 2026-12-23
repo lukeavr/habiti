@@ -201,9 +201,10 @@ final class Appearance {
     /// - Parameter scheme: Light or Dark mode, not the colours that text on the wallpaper has (BG-10).
     func textAccent(_ scheme: ColorScheme) -> Color {
         let clear = showsWallpaper ? details?.plan.clear : nil
-        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: usesWhiteText(scheme) ? .dark : .light)))
+        let isWhite = usesWhiteText(scheme)
+        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isWhite ? .dark : .light)))
         let background = scheme == .dark ? clear?.darkBackground ?? .black : clear?.lightBackground ?? .white
-        return Color(uiColor: own.readable(on: background).uiColor)
+        return Color(uiColor: own.readable(on: background, besides: isWhite ? .white : .black).uiColor)
     }
 
     /// The colour matched to the current image. An almost grey image gives Graphite.

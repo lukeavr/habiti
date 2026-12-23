@@ -73,6 +73,18 @@ struct ClearFrostTests {
         #expect(try !#require(FrostPlan(pixels: image(Self.snow, Self.sea), width: 64, level: .standard).clear).whiteText)
     }
 
+    @Test("An accent beside white text is never darker than the wallpaper, and beside black text never lighter")
+    func accentBesideText() {
+        let orange = RGBColor(red: 0.95, green: 0.62, blue: 0.42), brown = RGBColor(red: 0.6, green: 0.3, blue: 0.1)
+        for background in [orange, Self.night, Self.grey, Self.snow] {
+            for accent in [orange, brown, Self.sea] {
+                let light = accent.readable(on: background, besides: .white), dark = accent.readable(on: background, besides: .black)
+                #expect(light == .white || light.luminance > background.luminance && light.contrast(with: background) >= 4.5)
+                #expect(dark == .black || dark.luminance < background.luminance && dark.contrast(with: background) >= 4.5)
+            }
+        }
+    }
+
     @Test("Text reaches 4.5 to 1 with its shade, on every part", arguments: FrostLevel.allCases)
     func readable(level: FrostLevel) throws {
         for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {

@@ -37,17 +37,26 @@ public struct RGBColor: Sendable, Hashable, Codable {
 
     /// This colour, made just dark enough (or light enough, on a dark background) for small text on
     /// `background` (NAV-08). A colour that is already readable is returned unchanged.
-    public func readable(on background: RGBColor, contrast least: Double = 4.5) -> RGBColor {
-        guard contrast(with: background) < least else { return self }
+    ///
+    /// - Parameter text: The colour of the other text there, black or white. This colour then goes the same
+    ///   way, and is `text` itself where no shade of it is readable. Nil for whichever is easier to read.
+    public func readable(on background: RGBColor, besides text: RGBColor? = nil, contrast least: Double = 4.5) -> RGBColor {
+        let easier: RGBColor = RGBColor.black.contrast(with: background) >= RGBColor.white.contrast(with: background) ? .black : .white
+        let end = text ?? easier
+        let darker = end.luminance < 0.5
+        func isReadable(_ colour: RGBColor) -> Bool {
+            let isOnItsSide = text == nil || (colour.luminance < background.luminance) == darker
+            return isOnItsSide && colour.contrast(with: background) >= least
+        }
+        guard !isReadable(self) else { return self }
         let own = oklch
-        let darker = RGBColor.black.contrast(with: background) >= RGBColor.white.contrast(with: background)
         var lightness = own.lightness
         while lightness > 0 && lightness < 1 {
             lightness += darker ? -0.01 : 0.01
             let colour = RGBColor(lightness: min(max(lightness, 0), 1), chroma: own.chroma, hue: own.hue)
-            if colour.contrast(with: background) >= least { return colour }
+            if isReadable(colour) { return colour }
         }
-        return darker ? .black : .white
+        return end
     }
 
     /// This colour drawn over `background` at `opacity`.
@@ -285,7 +294,7 @@ public struct ClearFrost: Sendable, Hashable, Codable {
     public static let textOpacity = 0.9
     /// An image lighter than this gets black text in Light mode. The Home Screen also keeps white names
     /// under the icons until a wallpaper is quite light.
-    static let lightestForWhiteText = 0.35
+    static let lightestForWhiteText = 0.3
 
     /// - Parameters:
     ///   - plan: The stronger frosting of Statistics and Settings. The accent and the text on cards are
