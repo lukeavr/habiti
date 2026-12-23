@@ -171,6 +171,7 @@ struct DayView: View {
                         } action: { start in
                             dayStarts.set(start, for: day)
                             dayStarts.reported[day] = start
+                            if dayStarts.snapDay == day { tapIfSnapped() }
                             updateDayInView()
                         }
                         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -215,10 +216,13 @@ struct DayView: View {
                 switch phase {
                 case .interacting:
                     dayStarts.isScrolledByUser = true
+                    dayStarts.snapDay = nil
                 case .animating:
                     dayStarts.isScrolledByUser = false
                 case .idle where dayStarts.isScrolledByUser:
                     dayStarts.isScrolledByUser = false
+                    tapIfSnapped()
+                    dayStarts.snapDay = nil
                     settleOnNearbyLine(proxy: proxy)
                 default:
                     break
@@ -229,10 +233,10 @@ struct DayView: View {
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .opacity(isSettled ? 1 : 0)
             // Away from the screen the list can't be scrolled to a place, as after a restore in Settings.
-            .task(id: shell.selection == .habits) {
-                guard shell.selection == .habits else { return }
+            .modifier(WhileOnHabits {
                 await open(earliest: earliest, today: today, proxy: proxy)
-            }
+            })
+            .modifier(ScrollTicks())
             .onChange(of: shell.dayRequest) {
                 guard isSettled else { return }
                 showRequestedDay(earliest: earliest, today: today, proxy: proxy)
@@ -276,7 +280,15 @@ struct DayView: View {
         let lines = dayStarts.starts.mapValues { Double(place + $0 - start) }
         let stopped = Double(place - (start - dayStarts.visibleTop))
         guard let line = dayStarts.line(near: stopped, lines: lines), abs(line.place - stopped) >= 1 else { return }
+        dayStarts.snapDay = line.day
         withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(line.day, anchor: .top) }
+    }
+
+    /// HAP-07: a faint tap when the line that the list settles on reaches the top bar.
+    private func tapIfSnapped() {
+        guard let day = dayStarts.snapDay, let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) < 1.5 else { return }
+        dayStarts.snapDay = nil
+        store.feedback.play(.snap, settings: settings)
     }
 
     /// DV-07: back to now. From far away today isn't laid out yet, so it goes to the day first.
@@ -431,6 +443,8 @@ final class DayStarts {
     var viewport: CGFloat = 0
     /// Whether the list is moving because the user scrolled it, rather than a jump to a day.
     var isScrolledByUser = false
+    /// The day whose line the list is settling on, until it is there (HAP-07).
+    var snapDay: LocalDay?
 
     /// The date line that the list should settle on when it is about to stop at `place`.
     func line(near place: Double, lines: [LocalDay: Double]) -> (day: LocalDay, place: Double)? {
@@ -448,8 +462,26 @@ struct DayLineSnapping: ScrollTargetBehavior {
         // Jumps to a day, and opening on today, already go to the right place.
         guard dayStarts.isScrolledByUser else { return }
         let lines = dayStarts.places.mapValues { Double($0) }
-        guard let line = dayStarts.line(near: Double(target.rect.minY), lines: lines) else { return }
+        let line = dayStarts.line(near: Double(target.rect.minY), lines: lines)
+        dayStarts.snapDay = line?.day
+        guard let line else { return }
         target.rect.origin.y = CGFloat(line.place)
+    }
+}
+
+/// Does something when Habits becomes the selected screen. It is on its own because the list of days would
+/// otherwise be worked out again for every change of screen, just as the finger lifts (NAV-15).
+private struct WhileOnHabits: ViewModifier {
+    let action: () async -> Void
+    @Environment(ShellState.self) private var shell
+
+    init(_ action: @escaping () async -> Void) { self.action = action }
+
+    func body(content: Content) -> some View {
+        let isSelected = shell.selection == .habits
+        content.task(id: isSelected) {
+            if isSelected { await action() }
+        }
     }
 }
 

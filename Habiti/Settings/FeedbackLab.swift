@@ -34,7 +34,7 @@ struct FeedbackLab: View {
             } header: {
                 Text("Swiping")
             } footer: {
-                Text("Shows at the top of the screen how many frames the last swipe between screens had, and how many were missed. It goes off when Habiti closes.")
+                Text("Shows at the top of the screen how many frames the last swipe between screens had, how many were missed, and how long the first one took after you lifted your finger. It goes off when Habiti closes.")
             }
 
             Section {

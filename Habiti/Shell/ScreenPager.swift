@@ -25,7 +25,8 @@ final class PagerMotion {
     @ObservationIgnored let meter = SwipeMeter()
 
     @ObservationIgnored private var glides: (statistics: Glide, settings: Glide, pull: Glide)?
-    @ObservationIgnored private var liftedAt: CFTimeInterval = 0
+    /// Runs from the first picture after the finger lifts, so that the screens never skip ahead.
+    @ObservationIgnored private var clock = GlideClock()
     @ObservationIgnored private var ticker: FrameTicker?
     /// The pull in progress: the place and the finger's movement when it began.
     @ObservationIgnored private var drag: (start: Double, moved: CGFloat)?
@@ -74,12 +75,13 @@ final class PagerMotion {
         // The finger moves the screen that is partly over Habits, or the one that is about to be.
         let movesStatistics = cover.place > 0 || cover.place == 0 && speed > 0
         glides = (
-            Glide(from: statistics, to: goal.statistics, velocity: movesStatistics && statistics != goal.statistics ? speed : 0),
-            Glide(from: settings, to: goal.settings, velocity: !movesStatistics && settings != goal.settings ? -speed : 0),
-            Glide(from: pull, to: 0)
+            Glide(from: statistics, to: goal.statistics, velocity: movesStatistics && statistics != goal.statistics ? speed : 0, isPulled: wasPulled),
+            Glide(from: settings, to: goal.settings, velocity: !movesStatistics && settings != goal.settings ? -speed : 0, isPulled: wasPulled),
+            Glide(from: pull, to: 0, isPulled: wasPulled)
         )
-        liftedAt = CACurrentMediaTime()
+        clock = GlideClock()
         startFrames()
+        meter.lift()
     }
 
     /// Changes screen at once. With Reduce Motion on, the caller makes this a cross-fade.
@@ -120,7 +122,7 @@ final class PagerMotion {
         meter.count(link)
         guard let glides else { return }
         // Where the screens are at the moment this frame shows.
-        let time = link.targetTimestamp - liftedAt
+        let time = clock.advance(to: link.targetTimestamp, interval: link.targetTimestamp - link.timestamp)
         if glides.statistics.isDone(at: time), glides.settings.isDone(at: time), glides.pull.isDone(at: time) {
             self.glides = nil
             show(ScreenCover(statistics: glides.statistics.target, settings: glides.settings.target), pull: 0)
@@ -173,6 +175,8 @@ final class SwipeMeter {
         var frames = 0
         var missed = 0
         var rate = 0
+        /// How long the first picture after the lift took, in milliseconds.
+        var start = 0
     }
 
     var isOn = false
@@ -181,6 +185,10 @@ final class SwipeMeter {
     @ObservationIgnored private var current = Result()
     @ObservationIgnored private var nextFrame: CFTimeInterval?
     @ObservationIgnored private var shortest: CFTimeInterval = 1
+    @ObservationIgnored private var liftedAt: CFTimeInterval?
+
+    /// The finger lifts, or a tab is tapped.
+    func lift() { liftedAt = CACurrentMediaTime() }
 
     func begin() {
         current = Result()
@@ -191,6 +199,10 @@ final class SwipeMeter {
     func count(_ link: CADisplayLink) {
         let interval = link.targetTimestamp - link.timestamp
         guard interval > 0 else { return }
+        if let liftedAt {
+            current.start = Int(((link.targetTimestamp - liftedAt) * 1_000).rounded())
+            self.liftedAt = nil
+        }
         current.frames += 1
         shortest = min(shortest, interval)
         // A frame that starts later than the one before it promised means that some were skipped.
@@ -224,7 +236,7 @@ struct SwipeMeterLabel: View {
 
     private var text: String {
         guard let last = meter.last else { return String(localized: "Swipe between screens") }
-        return String(localized: "\(last.frames) frames, \(last.missed) missed, \(last.rate) a second")
+        return String(localized: "\(last.frames) frames, \(last.missed) missed, \(last.rate) a second, \(last.start) ms to start")
     }
 }
 

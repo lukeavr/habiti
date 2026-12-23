@@ -71,6 +71,38 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "111 Stopped between lines")
     }
 
+    /// HAP-06, HAP-07: ticks while a finger scrolls each view, one tap on a date line, and none for a jump.
+    @MainActor
+    func testScrollHaptics() throws {
+        continueAfterFailure = true
+        let app = launch(["-longHistory", "-countHaptics"])
+        let label = element(app, "hapticCount")
+        func count() -> [Int] { label.label.split(separator: " ").compactMap { Int($0) } }
+        func pull(from start: CGFloat, to end: CGFloat) {
+            drag(app, from: CGVector(dx: 0.95, dy: start), to: CGVector(dx: 0.95, dy: end), hold: 0.6)
+            sleep(2)
+        }
+        XCTAssertEqual(count(), [0, 0], "Opening is silent")
+        pull(from: 0.5, to: 0.55)
+        XCTAssertEqual(count().last, 1, "Back on the Today line")
+        pull(from: 0.4, to: 0.75)
+        let day = count()
+        XCTAssertGreaterThan(day[0], 3)
+        XCTAssertLessThan(day[0], 20)
+        XCTAssertEqual(day[1], 1, "Far from every line there is no tap")
+        element(app, "tab.habits").tap()
+        sleep(2)
+        XCTAssertEqual(count(), day, "Going back to today is silent")
+        for view in ["Week", "Month", "Year"] {
+            app.segmentedControls["habits.period"].firstMatch.buttons[view].tap()
+            sleep(1)
+            let before = count()
+            pull(from: 0.4, to: 0.75)
+            XCTAssertGreaterThan(count()[0], before[0], view)
+            XCTAssertEqual(count()[1], 1, view)
+        }
+    }
+
     /// MBG-06: the background and the accent change while the Settings list is off the screen, and its
     /// Appearance row still names the right accent.
     @MainActor

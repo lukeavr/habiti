@@ -162,7 +162,7 @@ struct HabitRoute: Hashable {
 ///
 /// - Habits lies at the back. Statistics is pulled over it from the left and Settings from the right, with
 ///   the corners of the device (NAV-13), underneath the glass navigation bar. A swipe moves the screen with
-///   the finger. When the finger lifts, the screen carries on at the same speed and stops at its place
+///   the finger. When the finger lifts, the screen carries on from the same speed and stops at its place
 ///   without a bounce (NAV-15). Letting go before a quarter of the width, without a flick, takes it back.
 ///   Tapping a tab moves the screen the same way in about 0.35 seconds, and the glass disc moves in step.
 ///   The contents give way a little at both ends, and there is no wrap-around. With Reduce Motion on, taps
@@ -238,6 +238,9 @@ struct RootView: View {
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .top) { SwipeMeterLabel(meter: motion.meter) }
+            #if DEBUG
+            .overlay(alignment: .topTrailing) { ScrollHapticLabel() }
+            #endif
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size
             }

@@ -55,6 +55,71 @@ struct GlideTests {
     }
 }
 
+@Suite("A steady start after the finger lifts (NAV-15, M4-86, M4-87)")
+struct GlideStartTests {
+    @Test("After a slow pull the speed builds up gently")
+    func gentle() {
+        // As in Luke's recording: a quarter of the way pulled, at one screen width a second.
+        let glide = Glide(from: 0.25, to: 1, velocity: 1, isPulled: true)
+        let frame = 1.0 / 60
+        let steps = (0..<40).map { glide.value(at: Double($0 + 1) * frame) - glide.value(at: Double($0) * frame) }
+        #expect(steps[0] < 0.025, "The first picture moves on by about as much as the finger did")
+        #expect(steps.max()! / frame < 4)
+        // Before, the first picture alone was 0.026 faster than the finger.
+        for (a, b) in zip([frame] + steps, steps) { #expect(b - a < 0.015) }
+        #expect(glide.value(at: 0.5) > 0.985)
+    }
+
+    @Test("A flick arrives at least as soon as a tap")
+    func flick() {
+        #expect(1 - Glide(from: 0.2, to: 1, velocity: 5, isPulled: true).value(at: 0.35) < 0.01)
+    }
+
+    @Test("The movement starts with the first picture, however late that is, and never skips far ahead")
+    func clock() {
+        let frame = 1.0 / 120
+        var clock = GlideClock()
+        let times = [1_000.06, 1_000.06 + frame, 1_000.2].map { clock.advance(to: $0, interval: frame) / frame }
+        for (time, expected) in zip(times, [1.0, 2, 4]) { #expect(abs(time - expected) < 1e-4) }
+    }
+}
+
+@Suite("Ticks while scrolling (HAP-06, M4-88)")
+struct ScrollTickerTests {
+    /// The ticks of a list that moves at one speed, seen 120 times a second.
+    private func ticks(speed: Double, seconds: Double) -> Int {
+        var ticker = ScrollTicker()
+        return (0...Int(seconds * 120)).filter { ticker.move(to: 5_000 - speed * Double($0) / 120, at: Double($0) / 120) }.count
+    }
+
+    @Test("One tick for every 40 points, in both directions")
+    func distance() {
+        #expect((9...10).contains(ticks(speed: 200, seconds: 2)))
+        #expect((9...10).contains(ticks(speed: -200, seconds: 2)))
+        #expect(ticks(speed: 10, seconds: 2) == 0)
+    }
+
+    @Test("A fast flick stays a ticking and doesn't become a buzz")
+    func fast() { #expect((15...23).contains(ticks(speed: 6_000, seconds: 1))) }
+
+    @Test("A finger that trembles gives one tick at most")
+    func trembling() {
+        var ticker = ScrollTicker()
+        _ = ticker.move(to: 0, at: 0)
+        let ticks = (1...50).filter { ticker.move(to: $0.isMultiple(of: 2) ? 39 : 41, at: Double($0)) }
+        #expect(ticks.count == 1)
+    }
+
+    @Test("A new touch counts from where the list is")
+    func newTouch() {
+        var ticker = ScrollTicker()
+        _ = ticker.move(to: 0, at: 0)
+        ticker.begin()
+        let ticks = [ticker.move(to: 500, at: 1), ticker.move(to: 541, at: 2)]
+        #expect(ticks == [false, true])
+    }
+}
+
 @Suite("The clear frosting on Habits (BG-09, BG-10, M4-72)")
 struct ClearFrostTests {
     /// Half one colour and half another, in bands.

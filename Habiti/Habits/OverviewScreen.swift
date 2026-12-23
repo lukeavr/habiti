@@ -163,6 +163,7 @@ private struct OverviewList: View {
                     places.visible = visible
                     updateInView()
                 }
+                .modifier(ScrollTicks())
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentSize.height > geometry.containerSize.height && geometry.contentOffset.y + geometry.contentInsets.top < 1
                 } action: { _, atStart in

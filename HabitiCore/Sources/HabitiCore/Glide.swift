@@ -1,40 +1,68 @@
 import Foundation
 
-/// The movement of a screen after the finger lifts (NAV-15): it carries on at the speed it had, slows down
-/// and stops at its place without going past it.
+/// The movement of a screen after the finger lifts (NAV-15): it carries on at the speed it had, gathers speed
+/// gently, slows down and stops at its place without going past it.
 ///
-/// It is a critically damped spring. A flick that would carry the screen past its place makes the spring
-/// stiffer, so a fast swipe arrives sooner instead of bouncing.
+/// It is a spring without a bounce whose pull builds up from nothing, so the speed never changes suddenly. The
+/// faster the finger was, the stiffer the spring, so a flick arrives sooner than a slow swipe.
 public struct Glide: Sendable, Hashable {
     public let target: Double
     private let distance: Double
     private let velocity: Double
     private let stiffness: Double
 
-    /// From rest, a screen covers 99% of its way in about 0.35 seconds.
-    private static let restStiffness = 19.0
+    /// After a tap, a screen covers 99% of its way in about 0.35 seconds.
+    private static let tapStiffness = 24.0
+    /// After a slow pull it takes about 0.5 seconds, so that it doesn't dash away from the finger.
+    private static let pullStiffness = 17.0
     /// Closer than this counts as arrived: about a fifth of a point on an iPhone.
     private static let tolerance = 0.0005
 
     /// - Parameters:
     ///   - velocity: How fast the value changes when the finger lifts, in units a second.
-    public init(from start: Double, to target: Double, velocity: Double = 0) {
+    ///   - isPulled: Whether a finger moved the screen until now.
+    public init(from start: Double, to target: Double, velocity: Double = 0, isPulled: Bool = false) {
         self.target = target
         distance = start - target
         self.velocity = velocity
-        let isTowards = velocity * distance < 0
-        stiffness = isTowards ? max(Self.restStiffness, abs(velocity / distance)) : Self.restStiffness
+        let rest = isPulled ? Self.pullStiffness : Self.tapStiffness
+        // Twice the share of the way that the finger covers in a second is what keeps it from going past.
+        stiffness = velocity * distance < 0 ? rest + 2 * abs(velocity / distance) : rest
     }
 
     /// Where the screen is, `time` seconds after the finger lifted.
     public func value(at time: Double) -> Double {
         let time = max(time, 0)
-        return target + (distance + (velocity + stiffness * distance) * time) * exp(-stiffness * time)
+        let speed = velocity + stiffness * distance
+        let build = stiffness * velocity + stiffness * stiffness * distance / 2
+        return target + (distance + speed * time + build * time * time) * exp(-stiffness * time)
     }
 
     public func isDone(at time: Double) -> Bool {
         // A screen that is moving away can pass close to its place on the way out.
-        time * stiffness > 1 && abs(value(at: time) - target) < Self.tolerance || distance == 0 && velocity == 0
+        time * stiffness > 2 && abs(value(at: time) - target) < Self.tolerance || distance == 0 && velocity == 0
+    }
+}
+
+/// How long a movement has been going on, counted in the pictures that the screen shows (NAV-15).
+///
+/// The clock on the wall would run on while the app is busy, and the screen would then skip ahead to catch up.
+/// This one starts with the first picture, and moves on by two pictures at most when some were missed.
+public struct GlideClock: Sendable, Hashable {
+    public private(set) var elapsed = 0.0
+    private var last: Double?
+
+    public init() {}
+
+    /// - Parameters:
+    ///   - moment: When the next picture shows, in seconds.
+    ///   - interval: The time between two pictures.
+    /// - Returns: How far into the movement that picture is.
+    public mutating func advance(to moment: Double, interval: Double) -> Double {
+        let passed = last.map { moment - $0 } ?? interval
+        last = moment
+        elapsed += min(max(passed, 0), interval * 2)
+        return elapsed
     }
 }
 
