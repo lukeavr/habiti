@@ -25,7 +25,7 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.35
+            "ParameterValue": 0.7
           },
           {
             "ParameterID": "HapticSharpness",
@@ -41,7 +41,7 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.45
+            "ParameterValue": 0.9
           },
           {
             "ParameterID": "HapticSharpness",
@@ -57,7 +57,24 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.6
+            "ParameterValue": 1.0
+          },
+          {
+            "ParameterID": "HapticSharpness",
+            "ParameterValue": 0.5
+          }
+        ]
+      }
+    },
+    {
+      "Event": {
+        "Time": 0.24,
+        "EventType": "HapticContinuous",
+        "EventDuration": 0.04,
+        "EventParameters": [
+          {
+            "ParameterID": "HapticIntensity",
+            "ParameterValue": 0.2
           },
           {
             "ParameterID": "HapticSharpness",
@@ -84,12 +101,29 @@
     },
     {
       "Event": {
+        "Time": 0.36,
+        "EventType": "HapticContinuous",
+        "EventDuration": 0.04,
+        "EventParameters": [
+          {
+            "ParameterID": "HapticIntensity",
+            "ParameterValue": 1.0
+          },
+          {
+            "ParameterID": "HapticSharpness",
+            "ParameterValue": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "Event": {
         "Time": 0.5,
         "EventType": "HapticTransient",
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.45
+            "ParameterValue": 0.9
           },
           {
             "ParameterID": "HapticSharpness",
@@ -105,7 +139,7 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.32
+            "ParameterValue": 0.64
           },
           {
             "ParameterID": "HapticSharpness",
@@ -121,7 +155,7 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.2
+            "ParameterValue": 0.4
           },
           {
             "ParameterID": "HapticSharpness",
@@ -137,7 +171,7 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.1
+            "ParameterValue": 0.2
           },
           {
             "ParameterID": "HapticSharpness",
@@ -154,7 +188,7 @@
         "EventParameters": [
           {
             "ParameterID": "HapticIntensity",
-            "ParameterValue": 0.35
+            "ParameterValue": 0.7
           },
           {
             "ParameterID": "HapticSharpness",

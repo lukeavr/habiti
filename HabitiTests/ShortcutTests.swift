@@ -56,6 +56,28 @@ struct ShortcutTests {
         #expect(throws: ShortcutProblem.habitGone) { try store.shortcutStatus(of: habit.id, on: store.today) }
     }
 
+    // MARK: Get Completion (SC-04, M4-42 to M4-44)
+
+    @Test func getsTheCompletionOfAPeriod() async throws {
+        let store = try TestStore.make()
+        let nothing = try await store.shortcutCompletion(of: nil, period: .today)
+        #expect(nothing.completion.percentage == nil)
+        #expect(nothing.message == "Today: Nothing was due.")
+
+        let habits = (1...6).map { add("Habit \($0)", to: store) }
+        for habit in habits.prefix(3) { _ = try store.shortcutLog(habit.id, amount: nil, on: store.today) }
+        let all = try await store.shortcutCompletion(of: nil, period: .today)
+        #expect(all.completion == Completion(completed: 3, due: 6))
+        #expect(all.message == "Today: 50%. 3 of 6 done.")
+        let one = try await store.shortcutCompletion(of: habits[0].id, period: .last7Days)
+        #expect(one.completion == Completion(completed: 1, due: 7))
+        #expect(one.message == "Habit 1, Last 7 days: 14%. 1 of 7 done.")
+
+        let tomorrow = store.today.adding(days: 1)
+        await #expect(throws: ShortcutProblem.notYet) { try await store.shortcutCompletion(of: nil, period: .custom(from: tomorrow, to: tomorrow)) }
+        await #expect(throws: ShortcutProblem.habitGone) { try await store.shortcutCompletion(of: UUID(), period: .today) }
+    }
+
     // MARK: Taps in the Today widget (WID-02, CT6)
 
     @Test func aWidgetTapLogsLikeATapInTheApp() throws {

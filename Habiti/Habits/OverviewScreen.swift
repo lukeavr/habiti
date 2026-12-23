@@ -189,6 +189,8 @@ private struct DayCallout: ViewModifier {
     let today: LocalDay
     @State private var shown = false
     @Environment(ShellState.self) private var shell
+    @Environment(HabitStore.self) private var store
+    @Environment(AppSettings.self) private var settings
 
     func body(content: Content) -> some View {
         if overview.day > today {
@@ -214,7 +216,9 @@ private struct DayCallout: ViewModifier {
                         .presentationCompactAdaptation(.popover)
                         .accessibilityIdentifier("day.callout")
                 }
-                .sensoryFeedback(.selection, trigger: shown) { _, new in new }
+                .onChange(of: shown) { _, isShown in
+                    if isShown { store.feedback.play(.selection, settings: settings) }
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(Wording.dayLabel(overview)))
                 .accessibilityAddTraits(.isButton)

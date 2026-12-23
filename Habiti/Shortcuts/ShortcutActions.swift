@@ -9,6 +9,7 @@ enum ShortcutProblem: Error, Equatable, CustomLocalizedStringResourceConvertible
     case inFuture
     case imported
     case noAmount
+    case notYet
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -18,6 +19,7 @@ enum ShortcutProblem: Error, Equatable, CustomLocalizedStringResourceConvertible
         case .inFuture: return "That day hasn't come yet."
         case .imported: return "Days imported from Habitify can't be changed."
         case .noAmount: return "The amount must be more than 0."
+        case .notYet: return "Those days haven't come yet."
         }
     }
 }
@@ -38,6 +40,27 @@ struct HabitDayStatus: Equatable {
 }
 
 extension HabitStore {
+    /// Get Completion (SC-04): for all habits, or for one.
+    func shortcutCompletion(of id: UUID?, period: CompletionPeriod) async throws -> (completion: Completion, message: String) {
+        let habit = try id.map(shortcutHabit)
+        let tracked = trackedHabits().filter { habit == nil || $0.id == habit?.id }
+        let today = self.today
+        guard let range = period.range(today: today, weekStart: .fixed(HabitCalendar.weekStart), firstDay: Overviews.firstDay(of: tracked)) else {
+            throw ShortcutProblem.notYet
+        }
+        // Years of history take a moment, so they are counted away from the main thread, as on Statistics.
+        let completion = await Task.detached(priority: .userInitiated) {
+            Statistics.completion(of: tracked, range: range, today: today)
+        }.value
+        let title = Wording.completionPeriod(period, range: range)
+        let name = habit.map { String(localized: "\($0.name), \(title)") } ?? title
+        guard let percentage = completion.percentage else {
+            return (completion, String(localized: "\(name): Nothing was due."))
+        }
+        let percent = Wording.percent(Double(percentage) / 100)
+        return (completion, String(localized: "\(name): \(percent). \(completion.completed) of \(completion.due) done."))
+    }
+
     /// Finds a habit that a shortcut names. Archived habits can't be logged.
     private func shortcutHabit(_ id: UUID) throws -> Habit {
         guard let habit = habit(id: id), habit.isActive else { throw ShortcutProblem.habitGone }

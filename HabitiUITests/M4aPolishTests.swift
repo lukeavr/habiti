@@ -1,0 +1,106 @@
+import XCTest
+
+/// The changes after M4a (spec B.15): the still wallpaper, the short date, the welcome and snapping.
+final class M4aPolishTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launch(_ arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting"] + arguments
+        app.launch()
+        XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20))
+        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 20))
+        return app
+    }
+
+    @MainActor
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    @MainActor
+    private func screenshot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// A slow drag that stops before the finger lifts, so the list or the screens don't carry on.
+    @MainActor
+    private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector, hold: TimeInterval = 0.3) {
+        app.coordinate(withNormalizedOffset: start)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: end), withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: hold)
+    }
+
+    /// DV-01, M4-19: "Wed, 23 Dec" on the screen, and the full date for VoiceOver.
+    @MainActor
+    func testShortDate() throws {
+        let app = launch(["-demoData"])
+        let spoken = element(app, "day.header.today").label
+        XCTAssertTrue(spoken.contains(Date.now.formatted(.dateTime.weekday(.wide))), spoken)
+        screenshot(app, "110 Short date")
+    }
+
+    /// DV-16, M4-46: a line close to the top bar settles under it, and a stop elsewhere stays.
+    @MainActor
+    func testSnapsToDateLines() throws {
+        let app = launch(["-longHistory"])
+        let line = element(app, "day.line.today")
+        let picker = element(app, "habits.period")
+        func gap() -> CGFloat { line.frame.minY - picker.frame.maxY }
+        let resting = gap()
+        // Pulled down a little, the list comes back to today.
+        drag(app, from: CGVector(dx: 0.95, dy: 0.5), to: CGVector(dx: 0.95, dy: 0.55))
+        sleep(2)
+        XCTAssertEqual(gap(), resting, accuracy: 1)
+        // Pushed up a little, too.
+        drag(app, from: CGVector(dx: 0.95, dy: 0.6), to: CGVector(dx: 0.95, dy: 0.55))
+        sleep(2)
+        XCTAssertEqual(gap(), resting, accuracy: 1)
+        // Far from every line it stays where the finger left it.
+        drag(app, from: CGVector(dx: 0.95, dy: 0.4), to: CGVector(dx: 0.95, dy: 0.62))
+        sleep(2)
+        XCTAssertGreaterThan(gap(), resting + 100)
+        screenshot(app, "111 Stopped between lines")
+    }
+
+    /// BG-08, M4-41: half swipes, swipes past the ends, and Settings pages, over the wallpaper. The Test
+    /// workflow can film this test and look for white edges in each frame (scripts/find_white_edges.py).
+    @MainActor
+    func testWallpaperEdges() throws {
+        let app = launch(["-longHistory", "-sampleWallpaper"])
+        sleep(2)
+        screenshot(app, "112 Wallpaper, Habits")
+        func halfSwipes() {
+            // A short drag, let go early, springs back. In Day view it starts in the space beside the rows.
+            drag(app, from: CGVector(dx: 0.8, dy: 0.12), to: CGVector(dx: 0.62, dy: 0.12))
+            drag(app, from: CGVector(dx: 0.3, dy: 0.12), to: CGVector(dx: 0.48, dy: 0.12))
+        }
+        halfSwipes()
+        element(app, "tab.statistics").tap()
+        sleep(2)
+        screenshot(app, "113 Wallpaper, Statistics")
+        halfSwipes()
+        element(app, "tab.settings").tap()
+        sleep(1)
+        screenshot(app, "114 Wallpaper, Settings")
+        halfSwipes()
+        for page in ["appearance", "logging"] {
+            element(app, "settings." + page).tap()
+            sleep(1)
+            screenshot(app, "115 Wallpaper, " + page)
+            halfSwipes()
+            // Half of a back swipe, then the whole way back.
+            drag(app, from: CGVector(dx: 0.0, dy: 0.5), to: CGVector(dx: 0.3, dy: 0.5))
+            XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(element(app, "settings.header").waitForExistence(timeout: 5))
+            sleep(1)
+        }
+        XCTAssertTrue(element(app, "settings.header").isHittable)
+    }
+}

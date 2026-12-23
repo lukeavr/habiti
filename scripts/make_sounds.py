@@ -123,6 +123,13 @@ STYLES = {
 # Notes are (time, note, length, velocity, natural kind). Haptics are transients
 # (time, intensity, sharpness) and continuous events (time, duration, intensity, sharpness),
 # with an optional intensity curve for continuous events: [(time, value), ...].
+#
+# The strengths here are before HAPTIC_STRENGTH, which makes every haptic stronger (HAP-05).
+
+HAPTIC_STRENGTH = 2.0
+# iOS allows no single haptic above 1. What is left over plays as a second one at the same moment; under
+# a tap that is a short buzz of this many seconds, which makes the tap feel fuller.
+TAP_BODY_SECONDS = 0.04
 
 MOMENTS = {
     # Partial log: a quiet single note and a soft, short tap.
@@ -210,6 +217,23 @@ def write_wav(path, signal):
         f.writeframes(pcm)
 
 
+def layers(intensity):
+    """The strength of one haptic after HAPTIC_STRENGTH, split into what one event can hold and the rest."""
+    strength = intensity * HAPTIC_STRENGTH
+    return round(min(strength, 1.0), 2), round(max(strength - 1.0, 0.0), 2)
+
+
+def haptic(kind, time, duration, intensity, sharpness):
+    event = {"Time": time, "EventType": kind}
+    if duration is not None:
+        event["EventDuration"] = duration
+    event["EventParameters"] = [
+        {"ParameterID": "HapticIntensity", "ParameterValue": intensity},
+        {"ParameterID": "HapticSharpness", "ParameterValue": sharpness},
+    ]
+    return {"Event": event}
+
+
 def ahap(style, moment):
     """The haptic pattern for one moment, with the sound as an audio event at time 0."""
     spec = MOMENTS[moment]
@@ -222,24 +246,14 @@ def ahap(style, moment):
         }
     }]
     for time, intensity, sharpness in spec["transients"]:
-        pattern.append({"Event": {
-            "Time": time,
-            "EventType": "HapticTransient",
-            "EventParameters": [
-                {"ParameterID": "HapticIntensity", "ParameterValue": intensity},
-                {"ParameterID": "HapticSharpness", "ParameterValue": sharpness},
-            ],
-        }})
+        first, rest = layers(intensity)
+        pattern.append(haptic("HapticTransient", time, None, first, sharpness))
+        if rest:
+            pattern.append(haptic("HapticContinuous", time, TAP_BODY_SECONDS, rest, sharpness))
     for time, duration, intensity, sharpness, curve in spec["continuous"]:
-        pattern.append({"Event": {
-            "Time": time,
-            "EventType": "HapticContinuous",
-            "EventDuration": duration,
-            "EventParameters": [
-                {"ParameterID": "HapticIntensity", "ParameterValue": intensity},
-                {"ParameterID": "HapticSharpness", "ParameterValue": sharpness},
-            ],
-        }})
+        for layer in layers(intensity):
+            if layer:
+                pattern.append(haptic("HapticContinuous", time, duration, layer, sharpness))
         if curve:
             pattern.append({"ParameterCurve": {
                 "ParameterID": "HapticIntensityControl",

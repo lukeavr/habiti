@@ -70,7 +70,7 @@ struct StatisticsScreen: View {
                 await update(today: today)
             }
         }
-        .sheet(isPresented: $showCustomRange) { CustomRangeSheet() }
+        .sheet(isPresented: $showCustomRange) { CustomRangeSheet().environment(\.isOverWallpaper, false) }
     }
 
     /// Works the numbers out away from the main thread, so years of history never hold up a swipe.

@@ -7,7 +7,7 @@ import UIKit
 enum FeedbackKind: Equatable {
     /// One of the five moments, with its haptic pattern and sound (HAP-01).
     case moment(FeedbackMoment)
-    /// The light selection tick: switching view or tab, and logs that don't change the outcome.
+    /// The selection tap: switching view or tab, and logs that don't change the outcome.
     case selection
     /// A soft, low tap when a completed habit is undone.
     case undo
@@ -38,7 +38,8 @@ final class FeedbackPlayer: FeedbackPlaying {
     private var audioResources: [String: CHHapticAudioResourceID] = [:]
     private let soundPlayer = SoundPlayer()
     private var patterns: [String: [String: Any]] = [:]
-    private let selection = UISelectionFeedbackGenerator()
+    /// iOS's own selection tick has no strength to set, so a stronger tap takes its place (HAP-05).
+    private let selection = UIImpactFeedbackGenerator(style: .medium)
     private let softImpact = UIImpactFeedbackGenerator(style: .soft)
     private let notification = UINotificationFeedbackGenerator()
 
@@ -87,11 +88,11 @@ final class FeedbackPlayer: FeedbackPlaying {
         case .moment(let moment):
             playMoment(moment, style: settings.soundStyle, haptics: settings.hapticsOn, sounds: settings.soundsOn)
         case .selection:
-            if settings.hapticsOn { selection.selectionChanged() }
+            if settings.hapticsOn { selection.impactOccurred(intensity: 0.7) }
         case .undo:
-            if settings.hapticsOn { softImpact.impactOccurred(intensity: 0.5) }
+            if settings.hapticsOn { softImpact.impactOccurred(intensity: 1) }
         case .warning:
-            if settings.hapticsOn { notification.notificationOccurred(.warning) }
+            if settings.hapticsOn { playWarning() }
         }
     }
 
@@ -110,6 +111,30 @@ final class FeedbackPlayer: FeedbackPlaying {
         }
         if sounds {
             soundPlayer.play(name)
+        }
+    }
+
+    /// Two full taps, each with a short buzz under it. iOS's own warning has no strength to set, so it only
+    /// stands in when the pattern can't play.
+    private func playWarning() {
+        guard supportsHaptics else { return }
+        let events = [0, 0.16].flatMap { time in
+            [
+                CHHapticEvent(eventType: .hapticTransient, parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
+                ], relativeTime: time),
+                CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.8),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
+                ], relativeTime: time, duration: 0.06),
+            ]
+        }
+        do {
+            guard let engine = startEngine() else { throw CancellationError() }
+            try engine.makePlayer(with: CHHapticPattern(events: events, parameters: [])).start(atTime: CHHapticTimeImmediate)
+        } catch {
+            notification.notificationOccurred(.warning)
         }
     }
 

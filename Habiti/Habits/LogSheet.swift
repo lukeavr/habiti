@@ -150,7 +150,7 @@ struct LogSheet: View {
                 .accessibilityLabel(Text("Increase"))
                 .accessibilityIdentifier("log.plus")
             }
-            .sensoryFeedback(.selection, trigger: total)
+            .onChange(of: total) { store.feedback.play(.selection, settings: settings) }
 
             chips(measure)
         }
@@ -199,7 +199,7 @@ struct LogSheet: View {
                 .padding(.vertical, 10)
                 .background(Color.habitiCard, in: .rect(cornerRadius: 14))
         }
-        .sensoryFeedback(.selection, trigger: done)
+        .onChange(of: done) { store.feedback.play(.selection, settings: settings) }
     }
 
     // MARK: Note

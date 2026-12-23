@@ -66,6 +66,7 @@ struct HabitsHeading: View {
                 let day = min(shell.dayInView ?? today, today)
                 ScreenHeading(
                     title: Wording.dayHeading(day),
+                    spoken: Wording.dayTitle(day),
                     identifier: day == today ? "day.header.today" : "day.header",
                     summary: daySummary(day, today: today)
                 )

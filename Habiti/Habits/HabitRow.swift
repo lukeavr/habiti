@@ -93,6 +93,7 @@ struct HabitRow: View {
         .background { RowSwipeArea(arbiter: shell.swipeArbiter, handler: swipeHandler(rowDone: rowDone)) }
         .sheet(isPresented: $showPause) {
             PauseSheet(habit: habit)
+                .environment(\.isOverWallpaper, false)
         }
         .onChange(of: store.lastFeedback) { _, event in
             guard let event, event.habitID == habit.id, event.day == day else { return }

@@ -215,6 +215,7 @@ struct RootView: View {
                 // empty pages would take every tap. The screens start under the bar, so they never cover it.
                 if !isCompact { tabBar.ignoresSafeArea(edges: .bottom) }
                 pager(width: width)
+                    .environment(\.isOverWallpaper, true)
                     // On iPad the screens start under the tab bar at the top (IPD-01).
                     .padding(.top, isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0))
                     .gesture(screenSwipe(width: width))
@@ -224,8 +225,17 @@ struct RootView: View {
                 addButtonLayer(in: geometry)
             }
             .background {
-                // Behind iPad's tab bar, above the screens. Statistics and Settings are grey.
-                if !isCompact { Color.clear.habitiBackground(list: shell.selection == .settings, grouped: shell.selection != .habits) }
+                // The one wallpaper behind every screen. It never moves, so nothing else can show at the
+                // edges while screens and pages slide (BG-08). Without a wallpaper it is the background of
+                // the screen: Statistics and Settings are grey.
+                Color.clear.habitiBackground(grouped: shell.selection != .habits)
+                if !isCompact && appearance.showsWallpaper && shell.selection == .settings {
+                    // The strip behind iPad's tab bar matches the Settings page under it.
+                    WallpaperListTint()
+                        .frame(height: tabBarBottom)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .ignoresSafeArea()
+                }
             }
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size
@@ -244,7 +254,7 @@ struct RootView: View {
         .overlay {
             if showWelcome {
                 WelcomeView(greeting: settings.greeting, ready: shell.dayReady) {
-                    withAnimation(.easeIn(duration: 0.15)) { showWelcome = false }
+                    withAnimation(.easeIn(duration: WelcomeView.departure)) { showWelcome = false }
                 }
                 .transition(.opacity)
             }

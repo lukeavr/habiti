@@ -451,6 +451,13 @@ extension Color {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the app's one still wallpaper is behind this view (BG-08). True for the three main screens
+    /// and the pages opened from them. Sheets and popovers have none behind them, so they turn it off and
+    /// draw their own.
+    @Entry var isOverWallpaper = false
+}
+
 /// The frosted wallpaper. It stays still on the screen while pages slide and sheets move over it.
 private struct FrostedWallpaper: View {
     /// Pages with grouped lists get a little more tint, because iOS draws their headings in grey.
@@ -471,7 +478,7 @@ private struct FrostedWallpaper: View {
                         .frame(width: size.width, height: size.height)
                         .clipped()
                         .overlay(colorScheme == .dark ? Color.black.opacity(base) : Color.white.opacity(base))
-                        .overlay(colorScheme == .dark ? Color.black.opacity(list ? 0.25 : 0) : Color.white.opacity(list ? 0.35 : 0))
+                        .overlay { if list { WallpaperListTint() } }
                         .visualEffect { content, proxy in
                             let origin = proxy.frame(in: .global).origin
                             return content.offset(x: -origin.x, y: -origin.y)
@@ -483,26 +490,174 @@ private struct FrostedWallpaper: View {
     }
 }
 
+/// The extra tint of pages with grouped lists, because iOS draws their headings in grey.
+struct WallpaperListTint: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        colorScheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.35)
+    }
+}
+
+/// The wallpaper of a page opened from a list, shown only while the page slides in or out (BG-08).
+///
+/// The main screens are clear, with one still wallpaper behind them all. A page that slides over another
+/// can't be clear while it moves, or the page under it would show through. So it carries a copy of the
+/// wallpaper until it has arrived, where the copy matches the still one exactly and is taken away. After
+/// that, swiping to another screen moves the page over the still wallpaper, like the main screens.
+private struct SlidingPageWallpaper: UIViewControllerRepresentable {
+    let image: UIImage?
+    let windowSize: CGSize
+    let tint: UIColor
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.picture.image = image
+        controller.shade.backgroundColor = tint
+        controller.windowSize = windowSize
+        controller.place()
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.restoreBackgrounds()
+    }
+
+    final class Controller: UIViewController {
+        let picture = UIImageView()
+        let shade = UIView()
+        var windowSize: CGSize = .zero
+        /// The backgrounds that iOS gave the navigation stack, to put back when the wallpaper is switched off.
+        private var cleared: [(view: UIView, colour: UIColor)] = []
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            view.clipsToBounds = true
+            picture.contentMode = .scaleAspectFill
+            picture.clipsToBounds = true
+            view.addSubview(picture)
+            view.addSubview(shade)
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            clearBackgrounds()
+            place()
+            if isFirstPage { showCopy(false) }
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            clearBackgrounds()
+            place()
+            showCopy(!isFirstPage)
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            clearBackgrounds()
+            showCopy(false)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            showCopy(!isFirstPage)
+        }
+
+        /// The first page of a stack never slides over another one, so it is always clear.
+        private var isFirstPage: Bool {
+            guard let first = navigationController?.viewControllers.first else { return false }
+            var controller: UIViewController? = self
+            while let current = controller {
+                if current === first { return true }
+                controller = current.parent
+            }
+            return false
+        }
+
+        private func showCopy(_ shown: Bool) {
+            picture.isHidden = !shown
+            shade.isHidden = !shown
+        }
+
+        /// Lines the copy up with the still wallpaper, as seen once the page has arrived.
+        func place() {
+            // On iPad a page can start part of the way across the window. The main screens lie side by side,
+            // so whole window widths are left out.
+            let stack = navigationController?.view.convert(CGPoint.zero, to: nil) ?? .zero
+            let width = max(windowSize.width, 1)
+            let across = stack.x - (stack.x / width).rounded(.down) * width
+            let frame = CGRect(origin: CGPoint(x: -across, y: -stack.y), size: windowSize)
+            picture.frame = frame
+            shade.frame = frame
+        }
+
+        /// UIKit gives a navigation stack and its pages an opaque background, which is white in Light mode.
+        private func clearBackgrounds() {
+            guard let stack = navigationController?.view else { return }
+            var current: UIView? = view.superview
+            while let ancestor = current {
+                if let colour = ancestor.backgroundColor, colour.cgColor.alpha > 0 {
+                    if !cleared.contains(where: { $0.view === ancestor }) { cleared.append((ancestor, colour)) }
+                    ancestor.backgroundColor = .clear
+                }
+                if ancestor === stack { break }
+                current = ancestor.superview
+            }
+        }
+
+        func restoreBackgrounds() {
+            for (view, colour) in cleared { view.backgroundColor = colour }
+            cleared = []
+        }
+    }
+}
+
 private struct HabitiBackground: ViewModifier {
     let list: Bool
     let grouped: Bool
     @Environment(Appearance.self) private var appearance
+    @Environment(\.isOverWallpaper) private var isOverWallpaper
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(appearance.showsWallpaper ? .hidden : .automatic)
             .background {
                 if appearance.showsWallpaper {
-                    FrostedWallpaper(list: list).ignoresSafeArea()
+                    if isOverWallpaper {
+                        ZStack {
+                            SlidingPageWallpaper(image: appearance.frosted, windowSize: appearance.windowSize, tint: baseTint)
+                            if list { WallpaperListTint() }
+                        }
+                        .ignoresSafeArea()
+                        .accessibilityHidden(true)
+                    } else {
+                        FrostedWallpaper(list: list).ignoresSafeArea()
+                    }
                 } else if grouped {
                     Color(.systemGroupedBackground).ignoresSafeArea()
                 }
             }
+            .containerBackground(for: .navigation) {
+                if appearance.showsWallpaper && isOverWallpaper {
+                    Color.clear
+                } else {
+                    Color(grouped || list ? .systemGroupedBackground : .systemBackground)
+                }
+            }
+    }
+
+    private var baseTint: UIColor {
+        colorScheme == .dark ? UIColor.black.withAlphaComponent(appearance.tint.dark) : UIColor.white.withAlphaComponent(appearance.tint.light)
     }
 }
 
 extension View {
-    /// Draws the frosted wallpaper behind a screen when it is switched on (spec 4.18).
+    /// Draws the frosted wallpaper behind a screen when it is switched on (spec 4.18). On the main screens
+    /// it leaves the screen clear instead, because the app's one still wallpaper is behind it (BG-08).
     ///
     /// - Parameters:
     ///   - list: Adds a little more tint, for pages with grouped lists and their grey headings.

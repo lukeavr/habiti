@@ -24,6 +24,10 @@ on:
       repeat:
         description: "How many times to run each test. More than once helps to catch one that only fails sometimes."
         default: "1"
+      film:
+        description: "Film the tests, and look for white at the edges of the screen. For M4aPolishTests/testWallpaperEdges."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,6 +86,7 @@ jobs:
           QUICK: ${{ github.event_name != 'workflow_dispatch' }}
           ONLY: ${{ inputs.only }}
           REPEAT: ${{ inputs.repeat || '1' }}
+          FILM: ${{ inputs.film }}
         run: |
           set -o pipefail
           if [ "$QUICK" = true ]; then ONLY="HabitiTests HabitiUITests/LaunchTests/testLaunchesToDayView"; fi
@@ -90,7 +95,15 @@ jobs:
           again=()
           if [ "$REPEAT" -gt 1 ]; then again=(-test-iterations "$REPEAT"); fi
           scripts/watch-app.sh /tmp/test.log &
-          trap "kill $!" EXIT
+          watcher=$!
+          trap "kill $watcher" EXIT
+          if [ "$FILM" = true ]; then
+            mkdir -p build
+            xcrun simctl io "${{ steps.simulator.outputs.udid }}" recordVideo --codec h264 --force build/film.mov &
+            film=$!
+            # The film is only complete once the recorder is told to stop.
+            trap "kill $watcher; kill -INT $film; wait $film" EXIT
+          fi
           # A test that takes longer than 4 minutes has stalled. It fails there, and the rest still run.
           xcodebuild test-without-building \
             -project Habiti.xcodeproj \
@@ -124,6 +137,20 @@ jobs:
           for f in build/screenshots/*.png; do
             [ -e "$f" ] || continue
             sips -Z 1000 -s format jpeg -s formatOptions 55 "$f" --out /tmp/shot.jpg >/dev/null
+            echo "SHOT-BEGIN $(basename "$f")"
+            base64 -i /tmp/shot.jpg | fold -w 3000
+            echo "SHOT-END"
+          done
+
+      - name: Look for white edges in the film
+        if: always() && inputs.film
+        run: |
+          brew install ffmpeg
+          python3 scripts/find_white_edges.py build/film.mov build/screenshots
+          cp build/film.mov build/screenshots/
+          for f in build/screenshots/white-edges-*.png; do
+            [ -e "$f" ] || continue
+            sips -Z 500 -s format jpeg -s formatOptions 50 "$f" --out /tmp/shot.jpg >/dev/null
             echo "SHOT-BEGIN $(basename "$f")"
             base64 -i /tmp/shot.jpg | fold -w 3000
             echo "SHOT-END"
