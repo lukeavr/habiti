@@ -347,12 +347,13 @@ private struct PerfectDayBurst: View {
     private static let perCircle = 16
 
     var body: some View {
+        let accent = Color.habitiAccent
         Canvas { context, size in
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
             func dot(_ angle: Double, _ distance: CGFloat, _ radius: CGFloat, _ opacity: Double) {
                 let point = CGPoint(x: centre.x + cos(angle) * distance, y: centre.y + sin(angle) * distance)
                 let rect = CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)
-                context.fill(Path(ellipseIn: rect), with: .color(Color.habitiAccent.opacity(opacity)))
+                context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(opacity)))
             }
 
             guard elapsed >= Self.burstAt else {
@@ -360,7 +361,7 @@ private struct PerfectDayBurst: View {
                 var ring = Path()
                 let share = min(max(elapsed / Self.burstAt, 0), 1)
                 ring.addArc(center: centre, radius: Self.ringRadius, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * share), clockwise: false)
-                context.stroke(ring, with: .color(Color.habitiAccent), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                context.stroke(ring, with: .color(accent), style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 return
             }
 
@@ -377,7 +378,7 @@ private struct PerfectDayBurst: View {
                 }
                 let halo = Self.ringRadius + eased * 240
                 let rect = CGRect(x: centre.x - halo, y: centre.y - halo, width: 2 * halo, height: 2 * halo)
-                context.stroke(Path(ellipseIn: rect), with: .color(Color.habitiAccent.opacity((1 - time) * 0.35)), lineWidth: 3)
+                context.stroke(Path(ellipseIn: rect), with: .color(accent.opacity((1 - time) * 0.35)), lineWidth: 3)
             }
             // One circle stays around the tick.
             for index in 0..<Self.perCircle {
