@@ -25,7 +25,9 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     /// A strip along the left edge, in points, where the pan never begins, so the standard back
     /// swipe from the edge keeps working (NAV-03). Zero for none.
     var leadingEdgeExclusion: CGFloat = 0
-    var onBegan: (Value) -> Void = { _ in }
+    /// Returns whether the pan takes the touch for itself. Whatever is under the finger is then let go, so
+    /// that lifting the finger never counts as a tap on it (NAV-12).
+    var onBegan: (Value) -> Bool = { _ in false }
     var onChanged: (Value) -> Void = { _ in }
     var onEnded: (Value) -> Void
     var onCancelled: () -> Void = {}
@@ -61,7 +63,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         )
         switch recognizer.state {
         case .began:
-            onBegan(value)
+            if onBegan(value) { context.coordinator.cancelOtherGestures(than: recognizer) }
             onChanged(value)
         case .changed:
             onChanged(value)
@@ -79,10 +81,32 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         var direction: Direction
         var leadingEdgeExclusion: CGFloat
         var start: CGPoint = .zero
+        /// The finger that the pan follows.
+        private weak var touch: UITouch?
 
         init(direction: Direction, leadingEdgeExclusion: CGFloat) {
             self.direction = direction
             self.leadingEdgeExclusion = leadingEdgeExclusion
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            self.touch = touch
+            return true
+        }
+
+        /// Lets go of the buttons, menus and links under the finger. They recognise alongside the pan, so
+        /// without this they would still act when the finger lifts.
+        ///
+        /// Other pans stay, because they are scrolling and a list's swipe actions, and so does a long press
+        /// that has already begun, such as dragging a row to another place.
+        func cancelOtherGestures(than pan: UIGestureRecognizer) {
+            for gesture in touch?.gestureRecognizers ?? [] where gesture !== pan && !(gesture is UIPanGestureRecognizer) {
+                if gesture is UILongPressGestureRecognizer, gesture.state == .began || gesture.state == .changed { continue }
+                guard gesture.isEnabled else { continue }
+                // Switching a recogniser off cancels what it is doing.
+                gesture.isEnabled = false
+                gesture.isEnabled = true
+            }
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

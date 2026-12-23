@@ -179,6 +179,7 @@ struct RootView: View {
     @Environment(Appearance.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
     @Namespace private var namespace
 
@@ -284,6 +285,14 @@ struct RootView: View {
             if !done { showOnboarding = true }
         }
         .onAppear(perform: launch)
+        // MBG-05: the icon catches up with a wallpaper that a shortcut has set, once the welcome has gone.
+        .onChange(of: showWelcome, initial: true) { _, shown in
+            appearance.waitsWithIcon = shown
+            appearance.updateIcon()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { appearance.updateIcon() }
+        }
         // Buttons, switches and the selected tab follow the accent colour (spec 2.4), in sheets too.
         .tint(appearance.accent)
     }
@@ -479,6 +488,8 @@ struct RootView: View {
                 if swipeEnabled && shell.selection == .habits && shell.period == .day {
                     _ = shell.swipeArbiter.begin(at: value.start, velocity: value.velocity)
                 }
+                // NAV-12: a swipe that moves the screens is never also a tap.
+                return swipeEnabled && !shell.swipeArbiter.isRowSwipe
             },
             onChanged: { value in
                 if shell.swipeArbiter.isRowSwipe {

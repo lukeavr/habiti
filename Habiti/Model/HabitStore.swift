@@ -67,6 +67,8 @@ final class HabitStore {
 
     /// Called after any change to habits or logs, so reminders are rescheduled (NTF-02, EVE-02).
     @ObservationIgnored var onChange: () -> Void = {}
+    /// Sends the signals of Shortcuts triggers (TRG-05).
+    @ObservationIgnored var onSignals: ([ShortcutTrigger]) -> Void = { _ in }
     /// Plays haptics and sounds. Replaced in tests.
     @ObservationIgnored var feedback: any FeedbackPlaying = FeedbackPlayer.shared
 
@@ -650,6 +652,8 @@ final class HabitStore {
         let afterStreaks = after.streaks(today: today)
         completionCount += 1
         defer { onChange() }
+        // Every source sends signals (TRG-05).
+        checkTriggers(habit, day: day, before: before.history)
 
         var milestone = Milestones.reached(before: before.streaks.currentPerfect, after: afterStreaks.currentPerfect)
         if let value = milestone, let start = afterStreaks.currentPerfectStart, wasShown(habit, value: value, start: start) {
@@ -763,6 +767,7 @@ final class HabitStore {
         } catch {
             assertionFailure("Save failed: \(error)")
         }
+        if habit == nil { removeTriggersOfDeletedHabits() }
         onChange()
     }
 
@@ -872,6 +877,19 @@ extension HabitStore {
 
     private func demoLog(_ habit: Habit, day: LocalDay, kind: LogKind, slot: WallClockTime? = nil, amount: Double = 0) {
         addLog(to: habit, day: day, kind: kind, slot: slot, amount: amount, action: UUID())
+    }
+
+    /// A habit that is due tomorrow and not today, for checking Not due today (DV-12).
+    func loadNotDueTestHabit() {
+        var draft = HabitDraft(today: today)
+        draft.name = String(localized: "Not due test")
+        draft.start = today.adding(days: -14)
+        let habit = create(from: draft)
+        habit.versions?.first?.update(
+            from: HabitVersion(effectiveFrom: draft.start, frequency: .weekly(on: [today.adding(days: 1).weekday]), times: [], tracking: .simple),
+            dayBoundary: .midnight
+        )
+        save()
     }
 
     /// A habit one day short of a 7-day perfect streak, for checking the milestone celebration

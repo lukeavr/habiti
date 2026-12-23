@@ -104,6 +104,9 @@ public enum TimelineItem: Sendable, Hashable {
     /// A squeezed stretch of 2 hours or more with nothing due, shown as "3 quiet hours". `key` is
     /// the minute the stretch starts at, used to expand it.
     case quiet(key: Int, hours: Int, containsNow: Bool)
+    /// The dotted line and text above a stretch that the user tapped open. Its gaps follow, and a tap on
+    /// the text closes it again.
+    case openQuiet(key: Int, hours: Int)
     /// The current time line.
     case now(WallClockTime)
 }
@@ -130,10 +133,13 @@ public enum TimelineLayout {
         func addSpace(from start: Int, to end: Int) {
             let length = end - start
             let nowInside = nowOffset.map { $0 >= start && $0 < end } ?? false
-            if length >= quietMinimumMinutes && !expanded.contains(start) {
-                items.append(.quiet(key: start, hours: length / 60, containsNow: nowInside && !nowPlaced))
-                if nowInside { nowPlaced = true }
-                return
+            if length >= quietMinimumMinutes {
+                guard expanded.contains(start) else {
+                    items.append(.quiet(key: start, hours: length / 60, containsNow: nowInside && !nowPlaced))
+                    if nowInside { nowPlaced = true }
+                    return
+                }
+                items.append(.openQuiet(key: start, hours: length / 60))
             }
             if nowInside, !nowPlaced, let nowOffset, let now {
                 if nowOffset > start { items.append(.gap(minutes: nowOffset - start)) }

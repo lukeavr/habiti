@@ -212,6 +212,8 @@ public struct Backup: Sendable, Equatable, Codable {
         public var snoozeOptions: [String]?
         public var appearanceMode: String?
         public var accent: String?
+        /// The Shortcuts triggers with their texts (TRG-11).
+        public var triggers: [ShortcutTrigger]?
 
         public init() {}
     }
