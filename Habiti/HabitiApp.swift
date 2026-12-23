@@ -36,7 +36,7 @@ final class AppEnvironment {
             let folder = URL.temporaryDirectory.appending(path: "UITestBackground", directoryHint: .isDirectory)
             try? FileManager.default.removeItem(at: folder)
             // iOS shows a notice when the icon follows the sample wallpaper, which would be in the way.
-            appearance = Appearance(defaults: defaults, directory: folder, changesIcon: !arguments.contains("-sampleWallpaper"))
+            appearance = Appearance(defaults: defaults, directory: folder, changesIcon: !arguments.contains("-sampleWallpaper") && !arguments.contains("-darkWallpaper"))
         } else {
             appearance = Appearance(defaults: defaults)
         }
@@ -56,11 +56,11 @@ final class AppEnvironment {
             store.loadLongHistory()
         }
         #if DEBUG
-        if arguments.contains("-sampleWallpaper") {
+        if arguments.contains("-sampleWallpaper") || arguments.contains("-darkWallpaper") {
             let appearance = appearance
             Task { @MainActor in
                 appearance.useWallpaper(true)
-                try? await appearance.setBackground(SampleWallpaper.data())
+                try? await appearance.setBackground(arguments.contains("-darkWallpaper") ? SampleWallpaper.darkData() : SampleWallpaper.data())
                 appearance.chooseMatchBackground()
                 if arguments.contains("-missedWallpaper") {
                     appearance.pretendDailyUpdate(since: Date(timeIntervalSinceNow: -4 * 24 * 60 * 60))

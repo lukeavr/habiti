@@ -22,7 +22,7 @@ struct ImportPreview: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .habitiBackground(list: true, grouped: true)
+            .habitiBackground(.page, grouped: true)
             .navigationTitle("Import from Habitify")
             .navigationBarTitleDisplayMode(.inline)
         }

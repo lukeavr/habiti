@@ -123,10 +123,15 @@ final class Appearance {
         }
         image = UIImage(contentsOfFile: imageURL.path)
         frosted = UIImage(contentsOfFile: frostedURL.path)
+        clear = UIImage(contentsOfFile: clearURL.path)
         NotificationCenter.default.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
             }
+        }
+        // An image saved by an earlier version has no clear copy for Habits yet (BG-09).
+        if usesWallpaper, image != nil, clear == nil || details?.plan.clear == nil {
+            Task { try? await setFrost(frost) }
         }
     }
 
@@ -190,17 +195,15 @@ final class Appearance {
         return matchedUIColor
     }
 
-    /// The accent for small text straight on the background, such as the line under the heading on
-    /// Habits: a darker shade of it (lighter in Dark mode) where the accent itself is hard to read
-    /// (NAV-08).
-    var textAccent: Color {
-        let plan = showsWallpaper ? details?.plan : nil
-        func shade(_ style: UIUserInterfaceStyle, on background: RGBColor) -> UIColor {
-            RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))).readable(on: background).uiColor
-        }
-        let light = shade(.light, on: plan?.lightBackground ?? .white)
-        let dark = shade(.dark, on: plan?.darkBackground ?? .black)
-        return Color(uiColor: UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
+    /// The accent for small text straight on the background of Habits, such as the line under the heading:
+    /// a darker or lighter shade of it where the accent itself is hard to read (NAV-08).
+    ///
+    /// - Parameter scheme: Light or Dark mode, not the colours that text on the wallpaper has (BG-10).
+    func textAccent(_ scheme: ColorScheme) -> Color {
+        let clear = showsWallpaper ? details?.plan.clear : nil
+        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: usesWhiteText(scheme) ? .dark : .light)))
+        let background = scheme == .dark ? clear?.darkBackground ?? .black : clear?.lightBackground ?? .white
+        return Color(uiColor: own.readable(on: background).uiColor)
     }
 
     /// The colour matched to the current image. An almost grey image gives Graphite.
@@ -276,9 +279,11 @@ final class Appearance {
         didSet { defaults.set(details.flatMap { try? JSONEncoder().encode($0) }, forKey: Keys.background) }
     }
 
-    /// The chosen image, and the blurred copy that is drawn behind every screen.
+    /// The chosen image, the blurred copy behind Statistics, Settings and their pages, and the clearer copy
+    /// behind Habits (BG-09).
     private(set) var image: UIImage?
     private(set) var frosted: UIImage?
+    private(set) var clear: UIImage?
     private(set) var reduceTransparency: Bool
     /// The size of the app's window, so the wallpaper stays still while screens slide over it.
     var windowSize: CGSize = .zero
@@ -289,8 +294,62 @@ final class Appearance {
     /// chosen, the plain background is used (M3-14).
     var showsWallpaper: Bool { usesWallpaper && !reduceTransparency && frosted != nil }
 
-    var tint: (light: Double, dark: Double) {
-        (details?.plan.lightTint ?? 0.4, details?.plan.darkTint ?? 0.4)
+    /// The wallpaper with the frosting of one level, tint included. It is prepared once and kept, so that a
+    /// screen that moves only has one opaque picture to draw (NAV-15).
+    func wallpaper(_ level: FrostDepth, dark: Bool) -> UIImage? {
+        guard let source = level == .habits ? clear ?? frosted : frosted else { return nil }
+        let key = WallpaperKey(level: level, dark: dark, source: ObjectIdentifier(source))
+        if let ready = prepared[key] { return ready }
+        let plan = details?.plan
+        var tints: [Double]
+        if level == .habits, clear != nil, let habits = plan?.clear {
+            tints = [dark ? habits.darkTint : habits.lightTint]
+        } else {
+            tints = [(dark ? plan?.darkTint : plan?.lightTint) ?? 0.4]
+        }
+        // Pages have a stronger tint, because iOS draws the headings of their lists in grey.
+        if level == .page { tints.append(dark ? 0.25 : 0.35) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = source.scale
+        format.opaque = true
+        let bounds = CGRect(origin: .zero, size: source.size)
+        let picture = UIGraphicsImageRenderer(size: source.size, format: format).image { context in
+            source.draw(in: bounds)
+            for tint in tints {
+                (dark ? UIColor.black : .white).withAlphaComponent(tint).setFill()
+                context.fill(bounds, blendMode: .normal)
+            }
+        }
+        prepared[key] = picture
+        return picture
+    }
+
+    private struct WallpaperKey: Hashable {
+        let level: FrostDepth
+        let dark: Bool
+        let source: ObjectIdentifier
+    }
+
+    /// The pictures that `wallpaper` has made.
+    @ObservationIgnored private var prepared: [WallpaperKey: UIImage] = [:]
+
+    /// Whether text that sits straight on the background of Habits is white (BG-10): in Dark mode, and over
+    /// a dark wallpaper in Light mode too, like the names on the Home Screen.
+    func usesWhiteText(_ scheme: ColorScheme) -> Bool {
+        scheme == .dark || showsWallpaper && clear != nil && details?.plan.clear?.whiteText == true
+    }
+
+    /// How strong the shade behind that text is.
+    func textShade(_ scheme: ColorScheme) -> Double {
+        guard showsWallpaper, let clear = details?.plan.clear else { return 0 }
+        return scheme == .dark ? clear.darkShade : clear.lightShade
+    }
+
+    /// The opacity of the cards on Habits, which are more solid than the others because the wallpaper behind
+    /// them is clearer.
+    var habitCardOpacity: (light: Double, dark: Double) {
+        guard let clear = details?.plan.clear else { return (FrostPlan.cardOpacity, FrostPlan.cardOpacity) }
+        return (clear.lightCardOpacity, clear.darkCardOpacity)
     }
 
     static var defaultDirectory: URL {
@@ -299,6 +358,7 @@ final class Appearance {
 
     private var imageURL: URL { directory.appending(path: "image.jpg") }
     private var frostedURL: URL { directory.appending(path: "frosted.jpg") }
+    private var clearURL: URL { directory.appending(path: "clear.jpg") }
 
     func useWallpaper(_ on: Bool) {
         guard on != usesWallpaper else { return }
@@ -396,9 +456,12 @@ final class Appearance {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try prepared.image.write(to: imageURL, options: .atomic)
         try prepared.frosted.write(to: frostedURL, options: .atomic)
+        try prepared.clear.write(to: clearURL, options: .atomic)
+        self.prepared = [:]
         withAnimation(.easeInOut(duration: 0.3)) {
             image = UIImage(data: prepared.image)
             frosted = UIImage(data: prepared.frosted)
+            clear = UIImage(data: prepared.clear)
             details = Details(updatedAt: updatedAt, matched: prepared.matched, plan: prepared.plan)
         }
     }
@@ -407,7 +470,9 @@ final class Appearance {
         try? FileManager.default.removeItem(at: directory)
         image = nil
         frosted = nil
+        clear = nil
         details = nil
+        prepared = [:]
     }
 
     /// Back to the first-launch look, for Delete all data (SET-01) and UI tests.
@@ -425,6 +490,8 @@ final class Appearance {
 struct BackgroundImage: Sendable {
     let image: Data
     let frosted: Data
+    /// The clearer copy for Habits (BG-09).
+    let clear: Data
     let matched: MatchedAccent?
     let plan: FrostPlan
 
@@ -444,7 +511,7 @@ struct BackgroundImage: Sendable {
             ] as CFDictionary)
         }
         // The blur hides all detail, so a small copy is enough for the frosted version.
-        guard let small = scaled(480) else { throw PrepareError.unreadable }
+        guard let small = scaled(480), let medium = scaled(1200) else { throw PrepareError.unreadable }
 
         let kept: Data
         if let longestSide {
@@ -454,15 +521,20 @@ struct BackgroundImage: Sendable {
             kept = data
         }
 
-        let input = CIImage(cgImage: small)
-        let radius = CGFloat(min(small.width, small.height)) * level.blurShare
-        let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: input.extent)
-        guard let output = CIContext().createCGImage(blurred, from: input.extent),
-              let frosted = UIImage(cgImage: output).jpegData(compressionQuality: 0.9),
+        guard let frosted = blurred(small, share: level.blurShare),
+              let clear = blurred(medium, share: level.clearBlurShare),
               let pixels = Self.pixels(of: small) else { throw PrepareError.unreadable }
 
         let plan = FrostPlan(pixels: pixels, width: sampleSide, level: level)
-        return BackgroundImage(image: kept, frosted: frosted, matched: AccentMatcher.accent(pixels: pixels, frost: plan), plan: plan)
+        return BackgroundImage(image: kept, frosted: frosted, clear: clear, matched: AccentMatcher.accent(pixels: pixels, frost: plan), plan: plan)
+    }
+
+    /// - Parameter share: The blur, as a share of the image's shorter side.
+    private static func blurred(_ image: CGImage, share: Double) -> Data? {
+        let input = CIImage(cgImage: image)
+        let radius = Double(min(image.width, image.height)) * share
+        let output = input.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: input.extent)
+        return CIContext().createCGImage(output, from: input.extent).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.9) }
     }
 
     private static let sampleSide = 64
@@ -505,6 +577,21 @@ extension Color {
         return Color(uiColor: UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 
+    /// The background of the habit rows, over the clearer wallpaper of Habits (BG-10).
+    @MainActor static var habitiHabitCard: Color {
+        let appearance = AppEnvironment.shared.appearance
+        guard appearance.showsWallpaper else { return habitiCard }
+        let opacity = appearance.habitCardOpacity
+        let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(opacity.dark)
+        let light = UIColor.white.withAlphaComponent(opacity.light)
+        return Color(uiColor: UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    /// Secondary text that sits straight on the background of Habits (BG-10).
+    @MainActor static var habitiOnWallpaper: Color {
+        AppEnvironment.shared.appearance.showsWallpaper ? .primary.opacity(ClearFrost.textOpacity) : .secondary
+    }
+
     /// Secondary text that sits straight on the background. Over the wallpaper it is stronger than
     /// iOS's grey, so it stays readable (spec 4.18).
     @MainActor static var habitiSecondary: Color {
@@ -512,90 +599,124 @@ extension Color {
     }
 }
 
+/// How much the wallpaper is frosted behind a screen (BG-09).
+enum FrostDepth: Hashable {
+    /// Habits: like the panel of an open app folder.
+    case habits
+    /// Statistics and the Settings list.
+    case main
+    /// The pages opened from those, Habit detail, and every sheet.
+    case page
+}
+
+/// Which page, if any, lies over the first page of a main screen. The wallpaper behind the screen has the
+/// frosting of a page while one is there.
+@MainActor
+@Observable
+final class OpenPage {
+    private(set) var isOpen = false
+    @ObservationIgnored private weak var owner: AnyObject?
+
+    func arrived(_ page: AnyObject) {
+        owner = page
+        isOpen = true
+    }
+
+    /// Only the page that is there can take itself away: a page that is thrown away late changes nothing.
+    func left(_ page: AnyObject) {
+        guard owner === page || owner == nil else { return }
+        owner = nil
+        isOpen = false
+    }
+
+    func showsFirstPage() {
+        owner = nil
+        isOpen = false
+    }
+}
+
 extension EnvironmentValues {
-    /// Whether the app's one still wallpaper is behind this view (BG-08). True for the three main screens
+    /// Whether the wallpaper of a main screen is behind this view (BG-08). True for the three main screens
     /// and the pages opened from them. Sheets and popovers have none behind them, so they turn it off and
     /// draw their own.
     @Entry var isOverWallpaper = false
+    /// The open page of the main screen that this view belongs to.
+    @Entry var openPage: OpenPage?
+    /// Light or Dark mode as it really is, inside a screen whose text is white over a dark wallpaper
+    /// (BG-10). Nil elsewhere.
+    @Entry var cardScheme: ColorScheme?
 }
 
-/// The frosted wallpaper. It stays still on the screen while pages slide and sheets move over it.
-private struct FrostedWallpaper: View {
-    /// Pages with grouped lists get a little more tint, because iOS draws their headings in grey.
-    let list: Bool
+/// The wallpaper with the frosting of one level, as large as the window.
+struct WallpaperPicture: View {
+    let level: FrostDepth
 
     @Environment(Appearance.self) private var appearance
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let size = appearance.windowSize
-        let base = colorScheme == .dark ? appearance.tint.dark : appearance.tint.light
+        if let image = appearance.wallpaper(level, dark: colorScheme == .dark) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width, height: size.height)
+                .clipped()
+        }
+    }
+}
+
+/// The frosted wallpaper of a sheet or the welcome. It stays still on the screen while the sheet moves.
+private struct FrostedWallpaper: View {
+    let level: FrostDepth
+
+    var body: some View {
         Color.clear
             .overlay(alignment: .topLeading) {
-                if let image = appearance.frosted {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size.width, height: size.height)
-                        .clipped()
-                        .overlay(colorScheme == .dark ? Color.black.opacity(base) : Color.white.opacity(base))
-                        .overlay { if list { WallpaperListTint() } }
-                        .visualEffect { content, proxy in
-                            let origin = proxy.frame(in: .global).origin
-                            return content.offset(x: -origin.x, y: -origin.y)
-                        }
-                }
+                WallpaperPicture(level: level)
+                    .visualEffect { content, proxy in
+                        let origin = proxy.frame(in: .global).origin
+                        return content.offset(x: -origin.x, y: -origin.y)
+                    }
             }
             .clipped()
             .accessibilityHidden(true)
     }
 }
 
-/// The extra tint of pages with grouped lists, because iOS draws their headings in grey. For Settings it is
-/// part of the still wallpaper, and fades in as Settings slides in.
-struct WallpaperListTint: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View { Self.colour(colorScheme) }
-
-    static func colour(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.35)
-    }
-}
-
 /// The wallpaper of a page opened from a list, shown only while the page slides in or out (BG-08).
 ///
-/// The main screens are clear, with one still wallpaper behind them all. A page that slides over another
-/// can't be clear while it moves, or the page under it would show through. So it carries a copy of the
-/// wallpaper until it has arrived, where the copy matches the still one exactly and is taken away. After
-/// that, swiping to another screen moves the page over the still wallpaper, like the main screens.
+/// The first page of a main screen is clear, with the wallpaper of the screen behind it. A page that slides
+/// over it can't be clear while it moves, or the first page would show through. So it carries a copy of the
+/// wallpaper until it has arrived. Then the wallpaper of the screen takes the frosting of the page
+/// (BG-09), which matches the copy exactly, and the copy is taken away.
 private struct SlidingPageWallpaper: UIViewControllerRepresentable {
     let image: UIImage?
     let windowSize: CGSize
-    let tint: UIColor
-    let listTint: UIColor
+    let openPage: OpenPage?
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.picture.image = image
-        controller.shade.backgroundColor = tint
-        controller.listShade.backgroundColor = listTint
+        controller.openPage = openPage
         controller.windowSize = windowSize
         controller.place()
     }
 
     static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
         controller.restoreBackgrounds()
+        controller.openPage?.left(controller)
     }
 
     final class Controller: UIViewController {
         let picture = UIImageView()
-        let shade = UIView()
-        let listShade = UIView()
+        var openPage: OpenPage?
         var windowSize: CGSize = .zero
         /// The backgrounds that iOS gave the navigation stack, to put back when the wallpaper is switched off.
         private var cleared: [(view: UIView, colour: UIColor)] = []
+        /// Whether the page has arrived and isn't leaving.
+        private var isInPlace = false
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -605,8 +726,6 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
             picture.contentMode = .scaleAspectFill
             picture.clipsToBounds = true
             view.addSubview(picture)
-            view.addSubview(shade)
-            view.addSubview(listShade)
         }
 
         override func viewDidLayoutSubviews() {
@@ -626,12 +745,28 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             clearBackgrounds()
-            showCopy(false)
+            isInPlace = true
+            guard navigationController != nil, !isFirstPage else {
+                showCopy(false)
+                if navigationController != nil { openPage?.showsFirstPage() }
+                return
+            }
+            openPage?.arrived(self)
+            // The copy goes once the wallpaper behind it has changed, so that nothing flashes.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, isInPlace else { return }
+                showCopy(false)
+            }
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
+            isInPlace = false
             showCopy(!isFirstPage)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !isInPlace else { return }
+                openPage?.left(self)
+            }
         }
 
         /// The first page of a stack never slides over another one, so it is always clear.
@@ -647,21 +782,16 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
 
         private func showCopy(_ shown: Bool) {
             picture.isHidden = !shown
-            shade.isHidden = !shown
-            listShade.isHidden = !shown
         }
 
         /// Lines the copy up with the still wallpaper, as seen once the page has arrived.
         func place() {
-            // On iPad a page can start part of the way across the window. The main screens lie side by side,
-            // so whole window widths are left out.
+            // On iPad a page can start part of the way across the window. A screen that is off to the side is
+            // a whole window width away, which is left out.
             let stack = navigationController?.view.convert(CGPoint.zero, to: nil) ?? .zero
             let width = max(windowSize.width, 1)
             let across = stack.x - (stack.x / width).rounded(.down) * width
-            let frame = CGRect(origin: CGPoint(x: -across, y: -stack.y), size: windowSize)
-            picture.frame = frame
-            shade.frame = frame
-            listShade.frame = frame
+            picture.frame = CGRect(origin: CGPoint(x: -across, y: -stack.y), size: windowSize)
         }
 
         /// UIKit gives a navigation stack and its pages an opaque background, which is white in Light mode.
@@ -686,10 +816,11 @@ private struct SlidingPageWallpaper: UIViewControllerRepresentable {
 }
 
 private struct HabitiBackground: ViewModifier {
-    let list: Bool
+    let level: FrostDepth
     let grouped: Bool
     @Environment(Appearance.self) private var appearance
     @Environment(\.isOverWallpaper) private var isOverWallpaper
+    @Environment(\.openPage) private var openPage
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
@@ -699,13 +830,12 @@ private struct HabitiBackground: ViewModifier {
                 if appearance.showsWallpaper {
                     if isOverWallpaper {
                         SlidingPageWallpaper(
-                            image: appearance.frosted, windowSize: appearance.windowSize, tint: baseTint,
-                            listTint: list ? UIColor(WallpaperListTint.colour(colorScheme)) : .clear
+                            image: appearance.wallpaper(level, dark: colorScheme == .dark), windowSize: appearance.windowSize, openPage: openPage
                         )
                         .ignoresSafeArea()
                         .accessibilityHidden(true)
                     } else {
-                        FrostedWallpaper(list: list).ignoresSafeArea()
+                        FrostedWallpaper(level: level).ignoresSafeArea()
                     }
                 } else if grouped {
                     Color(.systemGroupedBackground).ignoresSafeArea()
@@ -715,32 +845,74 @@ private struct HabitiBackground: ViewModifier {
                 if appearance.showsWallpaper && isOverWallpaper {
                     Color.clear
                 } else {
-                    Color(grouped || list ? .systemGroupedBackground : .systemBackground)
+                    Color(grouped ? .systemGroupedBackground : .systemBackground)
                 }
             }
     }
+}
 
-    private var baseTint: UIColor {
-        colorScheme == .dark ? UIColor.black.withAlphaComponent(appearance.tint.dark) : UIColor.white.withAlphaComponent(appearance.tint.light)
+/// Gives everything that sits straight on the wallpaper of Habits the colours that suit it: white over a
+/// dark wallpaper, also in Light mode (BG-10). Cards and sheets inside go back with `onCard()`.
+private struct TextOnWallpaper: ViewModifier {
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.cardScheme, colorScheme)
+            .environment(\.colorScheme, appearance.usesWhiteText(colorScheme) ? .dark : .light)
+    }
+}
+
+private struct OnCard: ViewModifier {
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, cardScheme ?? colorScheme)
+    }
+}
+
+/// The soft shade behind text on the wallpaper (BG-10).
+private struct WallpaperShade: ViewModifier {
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let strength = appearance.textShade(cardScheme ?? colorScheme)
+        let shade = colorScheme == .dark ? Color.black : .white
+        content
+            .shadow(color: shade.opacity(strength), radius: 1.5)
+            .shadow(color: shade.opacity(strength), radius: 5)
     }
 }
 
 extension View {
     /// Draws the frosted wallpaper behind a screen when it is switched on (spec 4.18). On the main screens
-    /// it leaves the screen clear instead, because the app's one still wallpaper is behind it (BG-08).
+    /// it leaves the first page clear instead, because the wallpaper of the screen is behind it (BG-08).
     ///
     /// - Parameters:
-    ///   - list: Adds a little more tint, for pages with grouped lists and their grey headings.
+    ///   - level: How much the wallpaper is frosted (BG-09).
     ///   - grouped: Uses iOS's grey grouped background when there is no wallpaper, so that white cards
     ///     stand out.
-    func habitiBackground(list: Bool = false, grouped: Bool = false) -> some View {
-        modifier(HabitiBackground(list: list, grouped: grouped))
+    func habitiBackground(_ level: FrostDepth, grouped: Bool = false) -> some View {
+        modifier(HabitiBackground(level: level, grouped: grouped))
     }
+
+    func textOnWallpaper() -> some View { modifier(TextOnWallpaper()) }
+
+    /// Back to the colours of Light or Dark mode, for a card, sheet or popover inside `textOnWallpaper()`.
+    func onCard() -> some View { modifier(OnCard()) }
+
+    func wallpaperShade() -> some View { modifier(WallpaperShade()) }
 }
 
 /// A grouped form or list whose rows become frosted cards over the wallpaper. Used for every Settings
 /// page and sheet.
 struct HabitiForm<Content: View>: View {
+    /// How much the wallpaper behind it is frosted. A main screen isn't a page (BG-09).
+    var level: FrostDepth = .page
     @Environment(Appearance.self) private var appearance
     @ViewBuilder let content: Content
 
@@ -749,6 +921,6 @@ struct HabitiForm<Content: View>: View {
             Group { content }
                 .listRowBackground(appearance.showsWallpaper ? Color.habitiCard : nil)
         }
-        .habitiBackground(list: true)
+        .habitiBackground(level, grouped: true)
     }
 }

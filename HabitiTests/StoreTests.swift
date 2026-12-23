@@ -306,7 +306,14 @@ struct StoreTests {
         let appearance = Appearance(defaults: UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!, directory: folder, changesIcon: false)
         appearance.useWallpaper(true)
         try await appearance.setBackground(SampleWallpaper.data())
-        #expect(appearance.image != nil && appearance.frosted != nil)
+        #expect(appearance.image != nil && appearance.frosted != nil && appearance.clear != nil)
+        // BG-09: each level of frosting is a picture of its own.
+        for dark in [false, true] {
+            let levels = [FrostDepth.habits, .main, .page].map { appearance.wallpaper($0, dark: dark) }
+            #expect(levels.allSatisfy { $0 != nil })
+            #expect(Set(levels.map { $0.map(ObjectIdentifier.init) }).count == 3)
+        }
+        #expect(!appearance.usesWhiteText(.light))
         appearance.chooseMatchBackground()
         #expect(appearance.matchesBackground)
         // Turning the wallpaper off deletes the image and brings back the preset (BG-07, MBG-01).
@@ -314,6 +321,44 @@ struct StoreTests {
         #expect(!appearance.matchesBackground)
         #expect(appearance.image == nil)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    /// BG-10: text on Habits is white over a dark wallpaper, in Light mode too.
+    @Test func textIsWhiteOverADarkWallpaper() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!
+        let appearance = Appearance(defaults: defaults, directory: folder, changesIcon: false)
+        appearance.useWallpaper(true)
+        try await appearance.setBackground(SampleWallpaper.darkData())
+        #expect(appearance.usesWhiteText(.light) && appearance.usesWhiteText(.dark))
+        appearance.useWallpaper(false)
+        #expect(!appearance.usesWhiteText(.light))
+    }
+
+    /// NAV-15: the screens follow the finger, and a new swipe takes over from where they are.
+    @Test func screensFollowTheFinger() {
+        let motion = PagerMotion()
+        #expect(motion.beginDrag(moved: 12))
+        motion.drag(to: 12, width: 400)
+        #expect(motion.statistics == 0)
+        motion.drag(to: 212, width: 400)
+        #expect(abs(motion.statistics - 0.5) < 0.0001 && motion.settings == 0)
+        motion.drag(to: -88, width: 400)
+        #expect(motion.statistics == 0 && abs(motion.settings - 0.25) < 0.0001)
+        motion.drag(to: 212, width: 400)
+        motion.settle(to: .statistics)
+        #expect(motion.beginDrag(moved: 0))
+        motion.drag(to: 40, width: 400)
+        #expect(abs(motion.statistics - 0.6) < 0.0001)
+        motion.jump(to: .statistics)
+        #expect(motion.statistics == 1 && motion.destination == .statistics)
+        // Past the last screen only the contents give way.
+        motion.beginDrag(moved: 0)
+        motion.drag(to: 100, width: 400)
+        #expect(motion.statistics == 1 && motion.pull > 0 && motion.pull < 48)
+        motion.jump(to: .habits)
+        #expect(motion.statistics == 0 && motion.pull == 0)
     }
 
     /// The layout and timeframe are still there after a relaunch (M3-04).

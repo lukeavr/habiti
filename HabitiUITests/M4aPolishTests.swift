@@ -84,6 +84,47 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertTrue(shown.contains { $0.contains("Match background") }, shown.joined(separator: " | "))
     }
 
+    /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.
+    @MainActor
+    func testDarkWallpaper() throws {
+        let app = launch(["-longHistory", "-darkWallpaper"])
+        sleep(2)
+        screenshot(app, "116 Dark wallpaper, Day")
+        for view in ["Week", "Month", "Year"] {
+            app.segmentedControls["habits.period"].firstMatch.buttons[view].tap()
+            sleep(1)
+            screenshot(app, "117 Dark wallpaper, " + view)
+        }
+        app.segmentedControls["habits.period"].firstMatch.buttons["Day"].tap()
+        sleep(1)
+        app.buttons["addHabit"].firstMatch.tap()
+        sleep(1)
+        screenshot(app, "118 Dark wallpaper, New habit")
+        element(app, "editor.cancel").tap()
+        sleep(1)
+        element(app, "tab.statistics").tap()
+        sleep(2)
+        screenshot(app, "119 Dark wallpaper, Statistics")
+        element(app, "tab.settings").tap()
+        sleep(1)
+        screenshot(app, "119 Dark wallpaper, Settings")
+        // NAV-13: the corners that iOS gives, and NAV-15: the frames of a swipe.
+        element(app, "settings.about").tap()
+        let build = element(app, "about.build")
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        for _ in 0..<7 { build.tap() }
+        let meter = app.switches["lab.swipeMeter"].firstMatch
+        XCTAssertTrue(meter.waitForExistence(timeout: 5) || { app.swipeUp(); return meter.exists }())
+        for _ in 0..<5 where !meter.isHittable { app.swipeUp() }
+        meter.switches.firstMatch.tap()
+        sleep(1)
+        screenshot(app, "119 Dark wallpaper, Feedback lab")
+        element(app, "tab.habits").tap()
+        sleep(1)
+        screenshot(app, "119 Frames of a swipe")
+        XCTAssertTrue(element(app, "swipeMeter").label.contains("frames"))
+    }
+
     /// BG-08, M4-41: half swipes, swipes past the ends, and Settings pages, over the wallpaper. The Test
     /// workflow can film this test and look for white edges in each frame (scripts/find_white_edges.py).
     @MainActor

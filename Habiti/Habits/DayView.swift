@@ -55,6 +55,7 @@ struct DayView: View {
         .sheet(item: horizontalSizeClass == .regular ? .constant(nil) : $logTarget) { target in
             LogSheet(target: target)
                 .environment(\.isOverWallpaper, false)
+                .onCard()
         }
         .confirmationDialog(
             deleteTarget.map { String(localized: "Delete \($0.name)?") } ?? "",
@@ -478,7 +479,8 @@ struct DayDivider: View {
         HStack(spacing: 8) {
             Text(day == today ? String(localized: "Today") : Wording.dayHeading(day))
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.habitiSecondary)
+                .foregroundStyle(Color.habitiOnWallpaper)
+                .wallpaperShade()
                 .fixedSize()
             Rectangle()
                 .fill(.separator)
@@ -527,7 +529,8 @@ struct DaySection: View {
             if !plan.anyTime.isEmpty {
                 Text("Any time")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.habitiSecondary)
+                    .foregroundStyle(Color.habitiOnWallpaper)
+                    .wallpaperShade()
                     .padding(.top, 4)
                 ForEach(plan.anyTime, id: \.self) { id in
                     row(id, slot: .some(nil))
@@ -555,7 +558,8 @@ struct DaySection: View {
                 } label: {
                     Text("Not due today (\(plan.notDue.count))")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.habitiSecondary)
+                        .foregroundStyle(Color.habitiOnWallpaper)
+                        .wallpaperShade()
                 }
                 .padding(.top, 12)
                 .accessibilityIdentifier("day.notDue")
@@ -592,6 +596,7 @@ struct DaySection: View {
                     .frame(minWidth: 380, idealWidth: 400, minHeight: 460, idealHeight: 520)
                     .environment(\.isOverWallpaper, false)
             }
+            .onCard()
         }
     }
 
@@ -621,7 +626,8 @@ struct DaySection: View {
             layout {
                 Text(time.formatted)
                     .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color.habitiSecondary)
+                    .foregroundStyle(Color.habitiOnWallpaper)
+                    .wallpaperShade()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(width: large ? nil : 56, alignment: .leading)
@@ -665,7 +671,8 @@ struct DaySection: View {
                     if let now { NowLine(time: now) }
                     Text("\(hours) quiet hours")
                         .font(.caption)
-                        .foregroundStyle(Color.habitiSecondary)
+                        .foregroundStyle(Color.habitiOnWallpaper)
+                        .wallpaperShade()
                     if !isOpen { DottedLine() }
                 }
             }
@@ -698,13 +705,17 @@ struct DaySection: View {
 /// The current time: a thin accent-coloured line with the time beside it (DV-03).
 struct NowLine: View {
     let time: WallClockTime
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.cardScheme) private var cardScheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 6) {
             Text(time.formatted)
                 .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(Color.habitiAccent)
+                .foregroundStyle(appearance.showsWallpaper ? appearance.textAccent(cardScheme ?? colorScheme) : Color.habitiAccent)
+                .wallpaperShade()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: typeSize.isAccessibilitySize ? nil : 56, alignment: .leading)

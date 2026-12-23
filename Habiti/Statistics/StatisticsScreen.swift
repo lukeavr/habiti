@@ -114,7 +114,7 @@ struct StatisticsScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .habitiBackground(grouped: true)
+        .habitiBackground(.main, grouped: true)
         .safeAreaBar(edge: .top) {
             ScreenHeading(title: String(localized: "Statistics"), identifier: "statistics.header") {
                 if !habits.isEmpty {
@@ -441,7 +441,7 @@ private struct StatisticsEditor: View {
     var body: some View {
         let active = habits.filter(\.isActive)
         let habitKeys = active.map(\.id.uuidString)
-        HabitiForm {
+        HabitiForm(level: .main) {
             Section {
                 ForEach(settings.summaryCards.arranged(SummaryCard.all), id: \.self) { key in
                     row(
