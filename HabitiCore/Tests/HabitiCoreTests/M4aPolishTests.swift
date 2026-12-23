@@ -59,7 +59,7 @@ struct CompletionTests {
         let pages = Tracking.measured(Measure(unitSingular: "page", unitPlural: "pages", target: 20))
         var habits = [
             habit(start: start, done: (0...200).filter { $0 % 3 != 0 }.map { today.adding(days: -$0) }),
-            habit(.timesPerWeek(3), start: start, done: (0...200).filter { $0 % 4 == 0 }.map { today.adding(days: -$0) }),
+            habit(.quota(times: 3, per: .week), start: start, done: (0...200).filter { $0 % 4 == 0 }.map { today.adding(days: -$0) }),
             habit(start: start, tracking: pages, logs: (0...200).map { LogEntry(day: today.adding(days: -$0), kind: .amount, amount: $0 % 2 == 0 ? 20 : 10) }),
         ]
         habits.append(TrackedHabit(id: UUID(), sortOrder: 9, history: habits[0].history, isActive: false, archivedOn: today.adding(days: -5)))
