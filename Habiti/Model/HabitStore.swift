@@ -43,11 +43,9 @@ struct Celebration: Identifiable, Equatable {
     let whileAway: Bool
     /// Every habit due today is done (PRF-06). `value` is then how many habits that is.
     var isPerfectDay = false
-    /// Whether its sound and haptics play when it appears, because no tap has played them yet.
-    var playsFeedback = false
 
-    static func perfectDay(habits: Int, playsFeedback: Bool) -> Celebration {
-        Celebration(habitName: "", value: habits, unit: .days, isBest: false, whileAway: false, isPerfectDay: true, playsFeedback: playsFeedback)
+    static func perfectDay(habits: Int) -> Celebration {
+        Celebration(habitName: "", value: habits, unit: .days, isBest: false, whileAway: false, isPerfectDay: true)
     }
 }
 
@@ -660,10 +658,10 @@ final class HabitStore {
     /// bring it back.
     ///
     /// - Parameter silently: Counts today as celebrated without showing anything.
-    private func celebratePerfectDay(playsFeedback: Bool, silently: Bool = false) {
+    private func celebratePerfectDay(silently: Bool = false) {
         guard settings.perfectDayShown != today.number, let count = perfectDayHabits(today) else { return }
         settings.perfectDayShown = today.number
-        if !silently { celebrations.append(.perfectDay(habits: count, playsFeedback: playsFeedback)) }
+        if !silently { celebrations.append(.perfectDay(habits: count)) }
     }
 
     /// After a log: decides and plays the feedback, shows the toast, and records a milestone.
@@ -713,6 +711,10 @@ final class HabitStore {
         switch decision {
         case .tick:
             feedback.play(.selection, settings: settings)
+        case .moment(.perfectDay) where settings.perfectDayShown != today.number:
+            // The full screen plays the sound and the haptics, in time with its own dots (PRF-06).
+            feedback.play(.selection, settings: settings)
+            lastFeedback = FeedbackEvent(habitID: habit.id, day: day, slot: slot, moment: .normal)
         case .moment(let moment):
             feedback.play(.moment(moment), settings: settings)
             lastFeedback = FeedbackEvent(habitID: habit.id, day: day, slot: slot, moment: moment == .milestone ? .normal : moment)
@@ -726,9 +728,9 @@ final class HabitStore {
                     whileAway: false
                 ))
             }
-            // A streak milestone comes first, and the perfect day follows it with its own sound.
-            if day == today, !before.perfectDay { celebratePerfectDay(playsFeedback: moment != .perfectDay) }
         }
+        // A streak milestone comes first, and the perfect day follows it.
+        if day == today, !before.perfectDay { celebratePerfectDay() }
     }
 
     private func undone() {
@@ -779,7 +781,7 @@ final class HabitStore {
             }
         }
         // PRF-06: today can have become perfect from a widget, a reminder or a shortcut.
-        celebratePerfectDay(playsFeedback: true, silently: silently)
+        celebratePerfectDay(silently: silently)
     }
 
     /// Saves, then lets reminders reschedule (NTF-02, EVE-02). Calls close together are merged.

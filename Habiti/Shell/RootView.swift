@@ -266,8 +266,13 @@ struct RootView: View {
             }
         }
         .fullScreenCover(item: celebration) { celebration in
-            MilestoneCelebrationView(celebration: celebration) {
-                store.celebrations.removeAll { $0.id == celebration.id }
+            let dismiss = { store.celebrations.removeAll { $0.id == celebration.id } }
+            Group {
+                if celebration.isPerfectDay {
+                    PerfectDayCelebrationView(habits: celebration.value, dismiss: dismiss)
+                } else {
+                    MilestoneCelebrationView(celebration: celebration, dismiss: dismiss)
+                }
             }
             // The next one in the queue starts from the beginning.
             .id(celebration.id)

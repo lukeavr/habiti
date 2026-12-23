@@ -337,11 +337,11 @@ struct StoreTests {
         store.perform(.markSlot(nil), on: habits[1], day: store.today)
         #expect(store.isPerfectDay(store.today))
         #expect(store.overview(of: store.today, today: store.today).isPerfect)
-        #expect(store.lastFeedback?.moment == .perfectDay)
         #expect(store.celebrations.map(\.isPerfectDay) == [true] && store.celebrations.first?.value == 2)
         // Undone and done again, or opened again: not a second time.
         store.perform(.unmarkSlot(nil), on: habits[1], day: store.today)
         store.perform(.markSlot(nil), on: habits[1], day: store.today)
+        #expect(store.lastFeedback?.moment == .perfectDay)
         store.checkMilestones()
         #expect(store.celebrations.count == 1)
     }
@@ -355,7 +355,7 @@ struct StoreTests {
         store.perform(.markSlot(nil), on: habit, day: store.today, source: .notification)
         #expect(store.celebrations.isEmpty)
         store.checkMilestones()
-        #expect(store.celebrations.map(\.isPerfectDay) == [true] && store.celebrations.first?.playsFeedback == true)
+        #expect(store.celebrations.map(\.isPerfectDay) == [true])
     }
 
     /// BG-10: text on Habits is white over a dark wallpaper, in Light mode too.

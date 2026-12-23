@@ -43,7 +43,7 @@ struct FeedbackLab: View {
                     FeedbackPlayer.shared.play(.moment(.milestone), settings: settings)
                 }
                 Button("Show the perfect day celebration", systemImage: "star") {
-                    store.celebrations.append(.perfectDay(habits: 6, playsFeedback: true))
+                    store.celebrations.append(.perfectDay(habits: 6))
                 }
                 Button("Add a habit one day from a 7-day streak", systemImage: "plus.circle") {
                     store.loadMilestoneTestHabit()
