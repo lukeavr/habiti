@@ -101,7 +101,9 @@ final class Appearance {
         var plan: FrostPlan
     }
 
-    init(defaults: UserDefaults, directory: URL = Appearance.defaultDirectory) {
+    /// The tests leave the app icon alone, because iOS shows a notice for each change.
+    init(defaults: UserDefaults, directory: URL = Appearance.defaultDirectory, changesIcon: Bool = true) {
+        self.changesIcon = changesIcon
         self.defaults = defaults
         self.directory = directory
         mode = defaults.string(forKey: Keys.mode).flatMap(AppearanceMode.init(rawValue:)) ?? .system
@@ -211,11 +213,31 @@ final class Appearance {
         setIcon(nearestPreset)
     }
 
+    /// The icon to change to, while iOS is still busy with an earlier change.
+    @ObservationIgnored private var nextIcon: AccentPreset?
+    @ObservationIgnored private var isChangingIcon = false
+    @ObservationIgnored private let changesIcon: Bool
+
+    /// Changes one icon at a time. While iOS waits for its notice to be closed, even asking for the
+    /// current icon would freeze the app.
     private func setIcon(_ preset: AccentPreset) {
         let application = UIApplication.shared
-        guard application.supportsAlternateIcons, application.alternateIconName != preset.iconName else { return }
-        // iOS shows its own notice each time (design section 2.5).
-        application.setAlternateIconName(preset.iconName) { _ in }
+        guard changesIcon, application.supportsAlternateIcons else { return }
+        guard !isChangingIcon else {
+            nextIcon = preset
+            return
+        }
+        guard application.alternateIconName != preset.iconName else { return }
+        isChangingIcon = true
+        Task {
+            // iOS shows its own notice each time (design section 2.5).
+            try? await application.setAlternateIconName(preset.iconName)
+            isChangingIcon = false
+            if let next = nextIcon {
+                nextIcon = nil
+                setIcon(next)
+            }
+        }
     }
 
     // MARK: Background (spec 4.18)

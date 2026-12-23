@@ -22,7 +22,8 @@ enum TestStore {
     static func appearance() -> Appearance {
         Appearance(
             defaults: UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!,
-            directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory),
+            changesIcon: false
         )
     }
 }

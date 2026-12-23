@@ -156,7 +156,7 @@ struct ShortcutTests {
     @Test func matchBackgroundStaysOnWhenAShortcutChangesTheBackground() async throws {
         let defaults = UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        func opened() -> Appearance { Appearance(defaults: defaults, directory: folder) }
+        func opened() -> Appearance { Appearance(defaults: defaults, directory: folder, changesIcon: false) }
 
         // A shortcut that switches the wallpaper on switches Match background on too.
         let first = opened()
