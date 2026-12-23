@@ -292,9 +292,9 @@ public struct ClearFrost: Sendable, Hashable, Codable {
 
     /// The strength of small text on the wallpaper.
     public static let textOpacity = 0.9
-    /// An image lighter than this gets black text in Light mode. The Home Screen also keeps white names
-    /// under the icons until a wallpaper is quite light.
-    static let lightestForWhiteText = 0.3
+    /// An image lighter than this on average gets black text in Light mode. Around here black and white are
+    /// equally easy to read.
+    static let lightestForWhiteText = 0.2
 
     /// - Parameters:
     ///   - plan: The stronger frosting of Statistics and Settings. The accent and the text on cards are

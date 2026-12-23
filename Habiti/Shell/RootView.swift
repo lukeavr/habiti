@@ -183,6 +183,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
     @Namespace private var namespace
 
@@ -232,6 +233,8 @@ struct RootView: View {
             .background {
                 CornerProbe { motion.cornerRadius = $0 }
                     .ignoresSafeArea()
+                    .accessibilityHidden(true)
+                ClockColour(isWhite: hasWhiteClock)
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .top) { SwipeMeterLabel(meter: motion.meter) }
@@ -363,6 +366,11 @@ struct RootView: View {
     }
 
     // MARK: Pager
+
+    /// Whether the clock is white, like the text below it.
+    private var hasWhiteClock: Bool {
+        shell.selection == .habits && shell.habitsPath.isEmpty ? appearance.usesWhiteText(colorScheme) : colorScheme == .dark
+    }
 
     private func pagerFrame(_ geometry: GeometryProxy) -> PagerFrame {
         PagerFrame(

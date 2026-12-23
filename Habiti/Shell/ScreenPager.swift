@@ -114,11 +114,6 @@ final class PagerMotion {
         ticker?.stop()
         ticker = nil
         meter.end()
-        // iOS chooses white or black for the clock from what is behind it. This makes it look again at the
-        // screen that has arrived.
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            scene.keyWindow?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
-        }
     }
 
     private func frame(_ link: CADisplayLink) {
