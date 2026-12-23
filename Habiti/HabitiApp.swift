@@ -49,6 +49,9 @@ final class AppEnvironment {
         if arguments.contains("-milestoneHabit") {
             store.loadMilestoneTestHabit()
         }
+        if arguments.contains("-notDueHabit") {
+            store.loadNotDueTestHabit()
+        }
         if arguments.contains("-longHistory") {
             store.loadLongHistory()
         }

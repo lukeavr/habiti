@@ -95,10 +95,10 @@ final class TriggerTests: XCTestCase {
 
     /// A drag that starts in the middle of an element and moves sideways by a share of the screen's width.
     @MainActor
-    private func swipe(_ app: XCUIApplication, from start: XCUIElement, by share: CGFloat) {
+    private func swipe(_ app: XCUIApplication, from start: XCUIElement, by share: CGFloat, flick: Bool = false) {
         let from = start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: app.frame.width * share, dy: 0)),
-                   withVelocity: XCUIGestureVelocity(500), thenHoldForDuration: 0.1)
+                   withVelocity: XCUIGestureVelocity(flick ? 1500 : 500), thenHoldForDuration: flick ? 0 : 0.1)
         sleep(1)
     }
 
@@ -143,10 +143,12 @@ final class TriggerTests: XCTestCase {
         sleep(1)
         XCTAssertTrue(card.exists, "The card was opened by a swipe")
         for _ in 0..<4 where !element(app, "statistics.timeframe").isHittable { app.swipeDown() }
-        for share in [-0.15, -0.4] {
-            swipe(app, from: element(app, "statistics.timeframe"), by: share)
-            XCTAssertFalse(app.buttons["Last 7 days"].exists, "The menu was opened by a swipe")
-        }
+        swipe(app, from: element(app, "statistics.timeframe"), by: -0.12)
+        XCTAssertFalse(app.buttons["Last 7 days"].exists, "The menu was opened by a swipe")
+        XCTAssertTrue(statistics.isSelected)
+        // The menu is close to the left edge, too close for a quarter of the screen, so this one is a flick.
+        swipe(app, from: element(app, "statistics.timeframe"), by: -0.18, flick: true)
+        XCTAssertFalse(app.buttons["Last 7 days"].exists, "The menu was opened by a flick")
         XCTAssertTrue(habits.isSelected)
 
         // A row of Settings.
@@ -172,10 +174,10 @@ final class TriggerTests: XCTestCase {
     /// M4-62: the case that Luke reported.
     @MainActor
     func testSwipeOnNotDueToday() throws {
-        let app = launch(["-longHistory"])
+        let app = launch(["-demoData", "-notDueHabit"])
         let label = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not due today'")).firstMatch
         for _ in 0..<10 where !(label.exists && label.isHittable && label.frame.maxY < app.frame.height - 110) { app.swipeUp() }
-        try XCTSkipUnless(label.exists, "Every habit is due today")
+        XCTAssertTrue(label.exists)
         screenshot(app, "137 Not due today")
         let rows = { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'row.'")).count }
         let before = rows()

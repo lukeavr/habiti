@@ -879,6 +879,19 @@ extension HabitStore {
         addLog(to: habit, day: day, kind: kind, slot: slot, amount: amount, action: UUID())
     }
 
+    /// A habit that is due tomorrow and not today, for checking Not due today (DV-12).
+    func loadNotDueTestHabit() {
+        var draft = HabitDraft(today: today)
+        draft.name = String(localized: "Not due test")
+        draft.start = today.adding(days: -14)
+        let habit = create(from: draft)
+        habit.versions?.first?.update(
+            from: HabitVersion(effectiveFrom: draft.start, frequency: .weekly(on: [today.adding(days: 1).weekday]), times: [], tracking: .simple),
+            dayBoundary: .midnight
+        )
+        save()
+    }
+
     /// A habit one day short of a 7-day perfect streak, for checking the milestone celebration
     /// (M2-10). Completing it today reaches 7 days.
     func loadMilestoneTestHabit() {
