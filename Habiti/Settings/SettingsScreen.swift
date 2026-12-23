@@ -128,9 +128,9 @@ struct SettingsScreen: View {
     }
 
     @ViewBuilder
-    private func row(_ page: SettingsPage, _ title: LocalizedStringKey, icon: String, value: String = "", id: String) -> some View {
+    private func row(_ page: SettingsPage, _ title: LocalizedStringKey, icon: String, value: @autoclosure @escaping @MainActor () -> String = "", id: String) -> some View {
         let label = LabeledContent {
-            Text(value).lineLimit(1)
+            SettingsRowValue(value: value)
         } label: {
             Label(title, systemImage: icon)
         }
@@ -149,6 +149,17 @@ struct SettingsScreen: View {
             NavigationLink(value: page) { label }
                 .accessibilityIdentifier("settings.\(id)")
         }
+    }
+}
+
+/// The value at the end of a row in the Settings list. It reads the value itself, because iOS doesn't always
+/// redraw the rows when something changes while the list is off the screen, such as the accent after a
+/// shortcut has changed the background.
+private struct SettingsRowValue: View {
+    let value: @MainActor () -> String
+
+    var body: some View {
+        Text(value()).lineLimit(1)
     }
 }
 

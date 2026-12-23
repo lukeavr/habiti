@@ -71,6 +71,19 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "111 Stopped between lines")
     }
 
+    /// MBG-06: the background and the accent change while the Settings list is off the screen, and its
+    /// Appearance row still names the right accent.
+    @MainActor
+    func testSettingsNamesTheAccent() throws {
+        let app = launch(["-longHistory", "-sampleWallpaper"])
+        element(app, "tab.settings").tap()
+        let row = element(app, "settings.appearance")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        sleep(1)
+        let shown = [row.label, row.value as? String ?? ""] + row.descendants(matching: .staticText).allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(shown.contains { $0.contains("Match background") }, shown.joined(separator: " | "))
+    }
+
     /// BG-08, M4-41: half swipes, swipes past the ends, and Settings pages, over the wallpaper. The Test
     /// workflow can film this test and look for white edges in each frame (scripts/find_white_edges.py).
     @MainActor
