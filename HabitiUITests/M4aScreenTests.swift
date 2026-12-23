@@ -168,7 +168,12 @@ final class M4aScreenTests: XCTestCase {
         // Day view opens on today again, as on a fresh open (LCH-04).
         screenshot(app, "97a Opened on today after the restore")
         XCTAssertTrue(element(app, "day.header.today").exists)
-        XCTAssertLessThan(element(app, "day.line.today").frame.minY - element(app, "habits.period").frame.maxY, 60)
+        // The "Reminders are off" banner is part of the top bar when it shows.
+        let banner = element(app, "banner.reminders")
+        let bar = banner.exists ? banner : element(app, "habits.period")
+        let gap = element(app, "day.line.today").frame.minY - bar.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0)
+        XCTAssertLessThan(gap, 44)
         teeth.tap()
         sleep(1)
         screenshot(app, "98 A tap added 1 minute")

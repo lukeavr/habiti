@@ -77,7 +77,7 @@ struct DataPage: View {
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.commaSeparatedText]) { result in
             if case .success(let url) = result { open(url) }
         }
-        .sheet(item: $importer) { ImportPreview(importer: $0) }
+        .sheet(item: $importer) { ImportPreview(importer: $0).environment(\.isOverWallpaper, false) }
         .sheet(item: $shared) { ShareSheet(url: $0.url) }
         .restoresBackup(isChoosing: $choosingBackup)
         .alert("Data", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {

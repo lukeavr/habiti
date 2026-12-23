@@ -4,6 +4,8 @@ import SwiftUI
 /// the same place on each screen. It goes in a `safeAreaBar`, so it stays put while content scrolls.
 struct ScreenHeading<Accessory: View>: View {
     let title: String
+    /// What VoiceOver reads instead of a shortened title.
+    var spoken: String?
     let identifier: String
     /// The line under the heading on Habits (NAV-08). Nil on the other screens, which have none.
     var summary: String?
@@ -23,6 +25,7 @@ struct ScreenHeading<Accessory: View>: View {
                     .lineLimit(large ? 2 : 1, reservesSpace: true)
                     .minimumScaleFactor(large ? 0.5 : 0.7)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .accessibilityLabel(Text(spoken ?? title))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier(identifier)
                 // Takes up width but no height, so that a button never covers the title or pushes it down,
@@ -51,7 +54,7 @@ struct ScreenHeading<Accessory: View>: View {
 }
 
 extension ScreenHeading where Accessory == EmptyView {
-    init(title: String, identifier: String, summary: String? = nil) {
-        self.init(title: title, identifier: identifier, summary: summary) { EmptyView() }
+    init(title: String, spoken: String? = nil, identifier: String, summary: String? = nil) {
+        self.init(title: title, spoken: spoken, identifier: identifier, summary: summary) { EmptyView() }
     }
 }

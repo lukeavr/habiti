@@ -34,24 +34,28 @@ struct WelcomeArt: View {
 
     private func tile(row: Int, column: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.045, style: .continuous)
-        // The tiles fill from the top left to the bottom right, all within the 0.15 seconds.
-        let delay = reduceMotion ? 0 : Double(row + column) * 0.008
+        // The tiles fill from the top left to the bottom right, all within the 0.25 seconds.
+        let delay = reduceMotion ? 0 : Double(row + column) * 0.014
         return shape
             .fill(Color.habitiAccent.opacity(AppIconPreview.shades[row][column]))
             .opacity(filled ? 1 : 0)
             .scaleEffect(filled || reduceMotion ? 1 : 0.4)
-            .animation(.easeOut(duration: 0.15 - delay).delay(delay), value: filled)
+            .animation(.easeOut(duration: WelcomeView.arrival - delay).delay(delay), value: filled)
     }
 }
 
 /// The full-screen welcome on a fresh open (LCH-01, LCH-02): the tiles fill in and the greeting fades in
-/// (0.15 seconds), it holds (0.2 seconds), then it fades away to Day view (0.15 seconds). It covers the
-/// app from the first frame, and stays until Day view is ready.
+/// (0.25 seconds), it holds (0.55 seconds), then it fades away to Day view (0.2 seconds): 1 second in all.
+/// It covers the app from the first frame, and stays until Day view is ready.
 struct WelcomeView: View {
     let greeting: String
     /// Whether Day view is in place behind the welcome.
     let ready: Bool
     let finish: () -> Void
+
+    static let arrival = 0.25
+    static let hold = 0.55
+    static let departure = 0.2
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = false
@@ -71,9 +75,9 @@ struct WelcomeView: View {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 guard phase == .active, !started else { return }
                 started = true
-                withAnimation(.easeOut(duration: 0.15)) { filled = true }
+                withAnimation(.easeOut(duration: Self.arrival)) { filled = true }
                 Task {
-                    try? await Task.sleep(for: .milliseconds(350))
+                    try? await Task.sleep(for: .seconds(Self.arrival + Self.hold))
                     held = true
                 }
             }

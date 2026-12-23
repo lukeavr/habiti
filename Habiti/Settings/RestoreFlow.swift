@@ -36,6 +36,7 @@ struct RestoreFlow: ViewModifier {
             }
             .sheet(item: $opened, onDismiss: { if restored { finished() } }) { opened in
                 RestorePreview(backup: opened.backup) { restored = true }
+                    .environment(\.isOverWallpaper, false)
             }
             .alert("Restore from backup", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") {}

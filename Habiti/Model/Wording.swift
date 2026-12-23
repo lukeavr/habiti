@@ -50,13 +50,13 @@ enum Wording {
         }
     }
 
-    /// The heading on Day view: "Tuesday 22 Dec" (NAV-08). The short month keeps it on one line.
+    /// The heading on Day view and its date lines: "Tue, 22 Dec" (DV-01, DV-06).
     static func dayHeading(_ day: LocalDay) -> String {
-        // The weekday and the date are formatted apart, so there is no comma between them in any region.
-        String(localized: "\(weekdayName(day.weekday)) \(day.date.formatted(.dateTime.day().month(.abbreviated)))")
+        // The weekday and the date are formatted apart, so the comma is there in every region.
+        String(localized: "\(shortWeekdayName(day.weekday)), \(day.date.formatted(.dateTime.day().month(.abbreviated)))")
     }
 
-    /// "Monday 21 December".
+    /// "Monday 21 December". VoiceOver reads this in place of the short dates in Day view.
     static func dayTitle(_ day: LocalDay) -> String {
         day.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
@@ -127,6 +127,25 @@ enum Wording {
         case .thisYear: return String(localized: "This year")
         case .allTime: return String(localized: "All time")
         case .custom(let from, let to): return longRange(min(from, to), max(from, to))
+        }
+    }
+
+    /// "Today" or "Last 7 days", in what Get Completion says (SC-04).
+    static func completionPeriod(_ period: CompletionPeriod, range: ClosedRange<LocalDay>) -> String {
+        switch period {
+        case .today: return String(localized: "Today")
+        case .yesterday: return String(localized: "Yesterday")
+        case .thisWeek: return String(localized: "This week")
+        case .lastWeek: return String(localized: "Last week")
+        case .last7Days: return String(localized: "Last 7 days")
+        case .thisMonth: return String(localized: "This month")
+        case .lastMonth: return String(localized: "Last month")
+        case .last30Days: return String(localized: "Last 30 days")
+        case .last90Days: return String(localized: "Last 90 days")
+        case .thisYear: return String(localized: "This year")
+        case .allTime: return String(localized: "All time")
+        case .custom:
+            return range.lowerBound == range.upperBound ? dayHeading(range.lowerBound) : longRange(range.lowerBound, range.upperBound)
         }
     }
 

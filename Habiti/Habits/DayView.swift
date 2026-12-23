@@ -54,6 +54,7 @@ struct DayView: View {
         // On iPad the log screen is a popover from the habit's row instead (IPD-04).
         .sheet(item: horizontalSizeClass == .regular ? .constant(nil) : $logTarget) { target in
             LogSheet(target: target)
+                .environment(\.isOverWallpaper, false)
         }
         .confirmationDialog(
             deleteTarget.map { String(localized: "Delete \($0.name)?") } ?? "",
@@ -171,12 +172,19 @@ struct DayView: View {
                             dayStarts.reported[day] = start
                             updateDayInView()
                         }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.frame(in: .named(DayView.listSpace)).minY
+                        } action: { place in
+                            dayStarts.places[day] = place
+                        }
                         .modifier(ScreenPresence(isTracked: day == today, isVisible: $todayVisible))
                         .id(day)
                     }
                 }
-                .padding(.bottom, 24)
+                .coordinateSpace(.named(DayView.listSpace))
+                .padding(.bottom, DayView.bottomPadding)
             }
+            .scrollTargetBehavior(DayLineSnapping(dayStarts: dayStarts))
             .onGeometryChange(for: CGFloat.self) { proxy in
                 // The scroll view starts just below the top bar.
                 proxy.frame(in: .global).minY
@@ -196,12 +204,24 @@ struct DayView: View {
                 proxy.size.height
             } action: { height in
                 viewport = height
+                dayStarts.viewport = height
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
                 dayStarts.contentHeight = height
             }
             .onScrollPhaseChange { _, phase in
                 if phase == .tracking || phase == .interacting { dayStarts.isMoved = true }
+                switch phase {
+                case .interacting:
+                    dayStarts.isScrolledByUser = true
+                case .animating:
+                    dayStarts.isScrolledByUser = false
+                case .idle where dayStarts.isScrolledByUser:
+                    dayStarts.isScrolledByUser = false
+                    settleOnNearbyLine(proxy: proxy)
+                default:
+                    break
+                }
             }
             .defaultScrollAnchor(.top, for: .initialOffset)
             // Days added above today, and heights worked out while scrolling up, don't move what is in view.
@@ -239,6 +259,24 @@ struct DayView: View {
     static let nowID = "now"
     /// The coordinates of one day's content.
     nonisolated static let daySpace = "day"
+    /// The coordinates of the whole list of days.
+    nonisolated static let listSpace = "days"
+    /// The space under today.
+    nonisolated static let bottomPadding: CGFloat = 24
+
+    /// Finishes the snapping of DV-16 for a day that wasn't laid out yet when the finger left the list, such
+    /// as after a long flick: its place wasn't known then. Most of the time there is nothing left to do.
+    private func settleOnNearbyLine(proxy: ScrollViewProxy) {
+        #if DEBUG
+        // Lets a test see where the scrolling itself stops.
+        if ProcessInfo.processInfo.arguments.contains("-onlySnapping") { return }
+        #endif
+        guard let day = shell.dayInView, let place = dayStarts.places[day], let start = dayStarts.starts[day] else { return }
+        let lines = dayStarts.starts.mapValues { Double(place + $0 - start) }
+        let stopped = Double(place - (start - dayStarts.visibleTop))
+        guard let line = dayStarts.line(near: stopped, lines: lines), abs(line.place - stopped) >= 1 else { return }
+        withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(line.day, anchor: .top) }
+    }
 
     /// DV-07: back to now. From far away today isn't laid out yet, so it goes to the day first.
     private func scrollToNow(today: LocalDay, proxy: ScrollViewProxy) {
@@ -386,6 +424,32 @@ final class DayStarts {
     var showsProgress = false
     /// How far down today the current-time line is.
     var now: CGFloat?
+    /// How far down the list each day starts, for snapping (DV-16).
+    var places: [LocalDay: CGFloat] = [:]
+    /// The height between the top bar and the tab bar.
+    var viewport: CGFloat = 0
+    /// Whether the list is moving because the user scrolled it, rather than a jump to a day.
+    var isScrolledByUser = false
+
+    /// The date line that the list should settle on when it is about to stop at `place`.
+    func line(near place: Double, lines: [LocalDay: Double]) -> (day: LocalDay, place: Double)? {
+        guard viewport > 0 else { return nil }
+        return DayLines.line(near: place, lines: lines, end: Double(contentHeight - viewport), spareAtEnd: Double(DayView.bottomPadding))
+    }
+}
+
+/// Gently settles Day view with a date line directly under the top bar, when scrolling would stop close to
+/// one (DV-16). It changes where the scroll slows down to, so there is no second movement.
+struct DayLineSnapping: ScrollTargetBehavior {
+    let dayStarts: DayStarts
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        // Jumps to a day, and opening on today, already go to the right place.
+        guard dayStarts.isScrolledByUser else { return }
+        let lines = dayStarts.places.mapValues { Double($0) }
+        guard let line = dayStarts.line(near: Double(target.rect.minY), lines: lines) else { return }
+        target.rect.origin.y = CGFloat(line.place)
+    }
 }
 
 /// Keeps track of whether one day is on the screen. The list removes days far out of view, which counts
@@ -412,7 +476,7 @@ struct DayDivider: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(day == today ? String(localized: "Today") : Wording.shortDate(day))
+            Text(day == today ? String(localized: "Today") : Wording.dayHeading(day))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.habitiSecondary)
                 .fixedSize()
@@ -423,7 +487,8 @@ struct DayDivider: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 10)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(day == today ? String(localized: "Today") : Wording.dayTitle(day)))
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier(day == today ? "day.line.today" : "day.line")
     }
@@ -525,6 +590,7 @@ struct DaySection: View {
             .popover(item: popover(for: habit, row: slotOfRow(slot))) { target in
                 LogSheet(target: target)
                     .frame(minWidth: 380, idealWidth: 400, minHeight: 460, idealHeight: 520)
+                    .environment(\.isOverWallpaper, false)
             }
         }
     }

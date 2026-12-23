@@ -215,6 +215,7 @@ struct RootView: View {
                 // empty pages would take every tap. The screens start under the bar, so they never cover it.
                 if !isCompact { tabBar.ignoresSafeArea(edges: .bottom) }
                 pager(width: width)
+                    .environment(\.isOverWallpaper, true)
                     // On iPad the screens start under the tab bar at the top (IPD-01).
                     .padding(.top, isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0))
                     .gesture(screenSwipe(width: width))
@@ -224,8 +225,17 @@ struct RootView: View {
                 addButtonLayer(in: geometry)
             }
             .background {
-                // Behind iPad's tab bar, above the screens. Statistics and Settings are grey.
-                if !isCompact { Color.clear.habitiBackground(list: shell.selection == .settings, grouped: shell.selection != .habits) }
+                // The one wallpaper behind every screen. It never moves, so nothing else can show at the
+                // edges while screens and pages slide (BG-08). Without a wallpaper it is the background of
+                // the screen: Statistics and Settings are grey.
+                Color.clear.habitiBackground(grouped: shell.selection != .habits)
+                if appearance.showsWallpaper {
+                    // Settings has a little more tint. It fades in place instead of sliding with the page,
+                    // so there is no edge to see.
+                    WallpaperListTint()
+                        .opacity(settingsShare(width: width))
+                        .ignoresSafeArea()
+                }
             }
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size
@@ -244,7 +254,7 @@ struct RootView: View {
         .overlay {
             if showWelcome {
                 WelcomeView(greeting: settings.greeting, ready: shell.dayReady) {
-                    withAnimation(.easeIn(duration: 0.15)) { showWelcome = false }
+                    withAnimation(.easeIn(duration: WelcomeView.departure)) { showWelcome = false }
                 }
                 .transition(.opacity)
             }
@@ -350,6 +360,11 @@ struct RootView: View {
     }
 
     // MARK: Pager
+
+    /// How much of Settings is on the screen, from 0 to 1.
+    private func settingsShare(width: CGFloat) -> Double {
+        Double(min(max(position - dragOffset / width - 1, 0), 1))
+    }
 
     private static func slide(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.35, bounce: 0.12)
