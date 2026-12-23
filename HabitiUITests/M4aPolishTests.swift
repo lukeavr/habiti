@@ -29,6 +29,14 @@ final class M4aPolishTests: XCTestCase {
         add(attachment)
     }
 
+    /// Where the top bar ends. The "Reminders are off" banner is part of it, and on a slow simulator iOS only says
+    /// after some seconds that the banner has to show.
+    @MainActor
+    private func topBarEnd(_ app: XCUIApplication) -> CGFloat {
+        let banner = element(app, "banner.reminders")
+        return (banner.exists ? banner : element(app, "habits.period")).frame.maxY
+    }
+
     /// A slow drag that stops before the finger lifts, so the list or the screens don't carry on.
     @MainActor
     private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector, hold: TimeInterval = 0.3) {
@@ -52,8 +60,8 @@ final class M4aPolishTests: XCTestCase {
         continueAfterFailure = true
         let app = launch(["-longHistory", "-onlySnapping"])
         let line = element(app, "day.line.today")
-        let picker = element(app, "habits.period")
-        func gap() -> CGFloat { line.frame.minY - picker.frame.maxY }
+        _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
+        func gap() -> CGFloat { line.frame.minY - topBarEnd(app) }
         /// Drags the list slowly enough that it doesn't glide on afterwards.
         func pull(from start: CGFloat, to end: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: start))
@@ -82,9 +90,12 @@ final class M4aPolishTests: XCTestCase {
             drag(app, from: CGVector(dx: 0.95, dy: start), to: CGVector(dx: 0.95, dy: end), hold: 0.6)
             sleep(2)
         }
+        _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
         XCTAssertEqual(count(), [0, 0], "Opening is silent")
         pull(from: 0.5, to: 0.55)
-        XCTAssertEqual(count().last, 1, "Back on the Today line")
+        let tapped = count()
+        screenshot(app, "150 Back on the Today line")
+        XCTAssertEqual(tapped.last, 1, "Back on the Today line, then \(count())")
         pull(from: 0.4, to: 0.75)
         let day = count()
         XCTAssertGreaterThan(day[0], 3)
