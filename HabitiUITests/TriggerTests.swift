@@ -174,23 +174,30 @@ final class TriggerTests: XCTestCase {
     /// M4-62: the case that Luke reported.
     @MainActor
     func testSwipeOnNotDueToday() throws {
+        continueAfterFailure = true
         let app = launch(["-demoData", "-notDueHabit"])
         let label = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not due today'")).firstMatch
-        for _ in 0..<10 where !(label.exists && label.isHittable && label.frame.maxY < app.frame.height - 110) { app.swipeUp() }
-        XCTAssertTrue(label.exists)
-        screenshot(app, "137 Not due today")
-        let rows = { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'row.'")).count }
-        let before = rows()
+        // The list ends there, so it is just above the bar.
+        for _ in 0..<10 where !(label.exists && label.isHittable) { app.swipeUp() }
+        let row = element(app, "row.Not due test")
+        func tap(opens: Bool, _ when: String) {
+            label.tap()
+            sleep(1)
+            screenshot(app, "137 Not due today, \(when)")
+            XCTAssertEqual(row.exists, opens, when)
+        }
+        tap(opens: true, "a tap opens it")
+        tap(opens: false, "another closes it")
         swipe(app, from: label, by: -0.15)
-        XCTAssertEqual(rows(), before, "Opened by a swipe that was let go early")
+        XCTAssertFalse(row.exists, "Opened by a swipe that was let go early")
+        tap(opens: true, "a tap after a swipe")
+        tap(opens: false, "and another")
         swipe(app, from: label, by: -0.4)
         XCTAssertTrue(element(app, "tab.settings").isSelected)
         element(app, "tab.habits").tap()
         sleep(1)
-        XCTAssertEqual(rows(), before, "Opened by a swipe")
-        label.tap()
-        sleep(1)
-        XCTAssertGreaterThan(rows(), before, "A tap still opens it")
+        XCTAssertFalse(row.exists, "Opened by a swipe")
+        tap(opens: true, "a tap after changing screen")
     }
 
     /// M4-65.
