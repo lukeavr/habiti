@@ -179,7 +179,8 @@ final class TriggerTests: XCTestCase {
         let label = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not due today'")).firstMatch
         // The list ends there, so it is just above the bar.
         for _ in 0..<10 where !(label.exists && label.isHittable) { app.swipeUp() }
-        let row = element(app, "row.Not due test")
+        // By its label, because the group's own identifier replaces those of its rows.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Not due test'")).firstMatch
         func tap(opens: Bool, _ when: String) {
             label.tap()
             sleep(1)
