@@ -96,7 +96,8 @@ public enum StreakCalculator {
 
 /// Streak milestones (STK-07): they apply to the perfect streak only, in the habit's own unit.
 public enum Milestones {
-    public static let values = [7, 30, 100, 365, 730, 1_095, 1_460, 1_825]
+    /// 7, 30, every 100 up to 10,000 (more than 27 years of days), and the first five years, in order.
+    public static let values = ([7, 30, 365, 730, 1_095, 1_460, 1_825] + Array(stride(from: 100, through: 10_000, by: 100))).sorted()
 
     /// The milestone a change in the perfect streak reaches, if any: the highest milestone above
     /// `before` and at most `after`.

@@ -18,7 +18,7 @@ final class AppEnvironment {
     let widgets: WidgetWriter
 
     static let refreshTaskID = "io.github.lukeavr.habiti.refresh"
-    private static let milestoneBaseline = "milestones.baselineDone"
+    private static let milestoneBaseline = "milestones.baselineDone.hundreds"
 
     private init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -81,7 +81,8 @@ final class AppEnvironment {
         }
 
         // Streaks from before milestones were tracked (M1 data) are recorded without a
-        // celebration, so the first M2 launch doesn't celebrate old milestones.
+        // celebration, so the first M2 launch doesn't celebrate old milestones. The same happens once
+        // for the milestones added later, every 100 days (MIL-07).
         if !defaults.bool(forKey: Self.milestoneBaseline) {
             store.checkMilestones(silently: true)
             defaults.set(true, forKey: Self.milestoneBaseline)

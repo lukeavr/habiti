@@ -125,7 +125,8 @@ final class AppSettings {
         didSet { defaults.set(onboardingDone, forKey: Keys.onboardingDone) }
     }
 
-    /// The day number of the last perfect day that was celebrated on this device (PRF-06).
+    /// The day number of the last perfect day that was celebrated on this device, so that opening Habiti
+    /// doesn't celebrate it again (PRF-06).
     @ObservationIgnored var perfectDayShown: Int? {
         didSet { defaults.set(perfectDayShown, forKey: Keys.perfectDayShown) }
     }

@@ -323,8 +323,8 @@ struct StoreTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
-    /// PRF-06: the last habit of today brings the perfect day celebration, once a day.
-    @Test func perfectDayIsCelebratedOnce() throws {
+    /// PRF-06: the last habit of today brings the perfect day celebration, every time.
+    @Test func perfectDayIsCelebratedEveryTime() throws {
         let store = try makeStore()
         for name in ["Read", "Walk"] {
             var draft = HabitDraft(today: store.today)
@@ -338,12 +338,35 @@ struct StoreTests {
         #expect(store.isPerfectDay(store.today))
         #expect(store.overview(of: store.today, today: store.today).isPerfect)
         #expect(store.celebrations.map(\.isPerfectDay) == [true] && store.celebrations.first?.value == 2)
-        // Undone and done again, or opened again: not a second time.
-        store.perform(.unmarkSlot(nil), on: habits[1], day: store.today)
-        store.perform(.markSlot(nil), on: habits[1], day: store.today)
-        #expect(store.lastFeedback?.moment == .perfectDay)
+        // Opening Habiti again doesn't repeat it. Undoing a habit and doing it again does.
         store.checkMilestones()
         #expect(store.celebrations.count == 1)
+        store.perform(.unmarkSlot(nil), on: habits[1], day: store.today)
+        store.perform(.markSlot(nil), on: habits[1], day: store.today)
+        #expect(store.celebrations.map(\.isPerfectDay) == [true, true])
+    }
+
+    /// MIL-06: a milestone is celebrated every time it is reached, also after an undo.
+    @Test func milestoneIsCelebratedEveryTime() throws {
+        let store = try makeStore()
+        store.loadMilestoneTestHabit()
+        let habit = try #require(store.allHabits().first)
+        func milestones() -> [Int] { store.celebrations.filter { !$0.isPerfectDay }.map(\.value) }
+        store.perform(.markSlot(nil), on: habit, day: store.today)
+        #expect(milestones() == [7])
+        store.perform(.unmarkSlot(nil), on: habit, day: store.today)
+        store.perform(.markSlot(nil), on: habit, day: store.today)
+        #expect(milestones() == [7, 7])
+        store.checkMilestones()
+        #expect(milestones() == [7, 7])
+        // Done again from a widget: the next time Habiti opens, once.
+        store.celebrations = []
+        store.perform(.unmarkSlot(nil), on: habit, day: store.today)
+        store.perform(.markSlot(nil), on: habit, day: store.today, source: .widget)
+        #expect(store.celebrations.isEmpty)
+        store.checkMilestones()
+        store.checkMilestones()
+        #expect(store.celebrations.map(\.isPerfectDay) == [false, true])
     }
 
     /// PRF-06: finished from a reminder or a widget, it waits until Habiti opens.

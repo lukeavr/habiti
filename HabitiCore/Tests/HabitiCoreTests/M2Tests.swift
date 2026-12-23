@@ -326,16 +326,20 @@ struct M2StreakTests {
         #expect(HabitHistory(rules: cycled, logs: []).streakUnit(today: monday) == .occurrences)
     }
 
-    @Test("STK-07 milestones: 7, 30, 100, 365 and every year to 5 years")
+    @Test("STK-07 milestones: 7, 30, every 100, and every year to 5 years")
     func milestones() {
         #expect(Milestones.reached(before: 6, after: 7) == 7)
         #expect(Milestones.reached(before: 7, after: 8) == nil)
         #expect(Milestones.reached(before: 29, after: 30) == 30)
         #expect(Milestones.reached(before: 1_824, after: 1_825) == 1_825)
-        #expect(Milestones.reached(before: 1_825, after: 2_190) == nil)
+        #expect(Milestones.reached(before: 199, after: 200) == 200)
+        #expect(Milestones.reached(before: 364, after: 365) == 365)
+        #expect(Milestones.reached(before: 1_825, after: 1_899) == nil)
+        #expect(Milestones.reached(before: 2_099, after: 2_100) == 2_100)
+        #expect(Milestones.values.prefix(8) == [7, 30, 100, 200, 300, 365, 400, 500])
         #expect(Milestones.highest(atMost: 120) == 100)
         #expect(Milestones.years(730) == 2)
-        #expect(Milestones.years(100) == nil)
+        #expect(Milestones.years(100) == nil && Milestones.years(400) == nil)
     }
 
     @Test("MIL-06 each perfect run has its own start day, so a regrown milestone celebrates again")

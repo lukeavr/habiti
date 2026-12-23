@@ -99,7 +99,14 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "141 Perfect day")
         app.buttons["celebration.continue"].firstMatch.tap()
         XCTAssertTrue(element(app, "celebration").waitForNonExistence(timeout: 5))
-        XCTAssertTrue(element(app, "row.Milestone test").isHittable)
+        // Undone and done again, both come back (MIL-06, PRF-06).
+        element(app, "row.Milestone test").tap()
+        sleep(1)
+        XCTAssertFalse(element(app, "celebration").exists)
+        element(app, "row.Milestone test").tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
     }
 
     /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.
