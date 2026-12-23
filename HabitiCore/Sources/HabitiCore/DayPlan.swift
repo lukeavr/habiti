@@ -163,6 +163,10 @@ public enum RowCommand: Sendable, Hashable {
     case unmarkSlot(WallClockTime?)
     /// Log the amount still needed to reach the target (OUT-03).
     case logRemaining(Double)
+    /// Add the habit's own tap amount (DV-15).
+    case addAmount(Double)
+    /// Undo the newest entry, as a swipe right on a completed row does (DV-14, DV-15).
+    case undoLatest
     /// Undo a "single tap completes" on a measured habit.
     case undoCompletion
     /// Open the log screen.
@@ -183,6 +187,7 @@ public enum RowCommands {
     ///   - slot: The row's slot on the timeline (`.some(nil)` for the Any time strip), or nil for a
     ///     row that stands for the whole habit, such as in "Not due today". A whole-habit row marks
     ///     the next undone slot, or undoes the last one when all are done.
+    ///   - tapAmount: The amount a tap adds, when `tap` is `.addAmount`. Nil means the habit's step.
     ///   - canUndoCompletion: Whether the occurrence has a "single tap completes" log to undo.
     public static func command(
         for gesture: RowGesture,
@@ -190,6 +195,7 @@ public enum RowCommands {
         progress: OccurrenceProgress,
         slot: WallClockTime??,
         tap: TapBehaviour,
+        tapAmount: Double? = nil,
         swipe: SwipeBehaviour,
         canUndoCompletion: Bool
     ) -> RowCommand {
@@ -211,6 +217,9 @@ public enum RowCommands {
             let needed = ProgressCalculator.amountStillNeeded(measure: measure, progress: progress)
             if gesture == .tap && tap == .smart {
                 return .openLog
+            }
+            if gesture == .tap && tap == .addAmount {
+                return progress.isComplete ? .undoLatest : .addAmount(measure.tapAmount(tapAmount))
             }
             if progress.isComplete || needed <= 0 {
                 if gesture == .tap {

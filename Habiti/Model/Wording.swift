@@ -20,6 +20,26 @@ enum Wording {
         String(localized: "of \(amount(measure.target)) \(measure.unit(for: measure.target))")
     }
 
+    /// "1 minute" or "2.5 minutes".
+    static func quantity(_ value: Double, measure: Measure) -> String {
+        "\(amount(value)) \(measure.unit(for: value))"
+    }
+
+    /// "Teeth: 1 minute added", on the undo toast (DV-15).
+    static func tapAdded(_ value: Double, measure: Measure, habit name: String) -> String {
+        String(localized: "\(name): \(quantity(value, measure: measure)) added")
+    }
+
+    /// What a tap does for a measured habit, in Settings › Logging › Taps by habit (SET-05).
+    static func tap(_ tap: TapBehaviour?, amount value: Double?, measure: Measure) -> String {
+        switch tap {
+        case nil: return String(localized: "App default")
+        case .smart: return String(localized: "Opens the log screen")
+        case .alwaysComplete: return String(localized: "Always completes")
+        case .addAmount: return String(localized: "Adds \(quantity(measure.tapAmount(value), measure: measure))")
+        }
+    }
+
     /// The streak shown on a row: "12 days" (DV-04, STK-05).
     static func streak(_ count: Int, unit: StreakUnit) -> String {
         switch unit {
@@ -30,14 +50,20 @@ enum Wording {
         }
     }
 
-    /// The day header: "Monday 21 December" (DV-01).
+    /// The heading on Day view: "Tuesday 22 Dec" (NAV-08). The short month keeps it on one line.
+    static func dayHeading(_ day: LocalDay) -> String {
+        // The weekday and the date are formatted apart, so there is no comma between them in any region.
+        String(localized: "\(weekdayName(day.weekday)) \(day.date.formatted(.dateTime.day().month(.abbreviated)))")
+    }
+
+    /// "Monday 21 December".
     static func dayTitle(_ day: LocalDay) -> String {
         day.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 
     /// A short date: "Mon 4 Jan".
     static func shortDate(_ day: LocalDay) -> String {
-        day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        String(localized: "\(shortWeekdayName(day.weekday)) \(day.date.formatted(.dateTime.day().month(.abbreviated)))")
     }
 
     static func weekdayName(_ weekday: Weekday) -> String {
@@ -60,6 +86,13 @@ enum Wording {
         let weekday = weekdayName(overview.day.weekday)
         guard overview.dueCount > 0 else { return String(localized: "\(weekday), nothing due") }
         return String(localized: "\(weekday), \(overview.doneCount) of \(overview.dueCount) habits done")
+    }
+
+    /// "Tuesday 15 December, 3 of 4 habits done", for VoiceOver (ACC-02).
+    static func dayLabel(_ overview: DayOverview) -> String {
+        let day = dayTitle(overview.day)
+        guard overview.dueCount > 0 else { return String(localized: "\(day), nothing due") }
+        return String(localized: "\(day), \(overview.doneCount) of \(overview.dueCount) habits done")
     }
 
     /// "14 – 20 December", in the device's format (WK-01).

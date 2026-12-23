@@ -1,4 +1,4 @@
-# Installing Habiti on your iPhone from Windows (sideloading)
+# Installing Habiti on your iPhone or iPad from Windows (sideloading)
 
 Until the Apple Developer Program membership is active, builds reach your iPhone by
 "sideloading": GitHub builds the app without a signature, and Sideloadly on your PC signs it with
@@ -40,13 +40,25 @@ An `.ipa` is the file format for an iPhone app. It's a zip file with the app ins
 8. Open Habiti. You should see the Habits screen with today's date and the glass tab bar
    (Statistics, Habits, Settings).
 
+## On an iPad
+
+The same `.ipa` works on an iPad with iPadOS 27. Connect the iPad by USB instead of the iPhone and
+follow the same steps, with the same backup Apple ID. Developer Mode and **Trust** have to be set once
+on the iPad too. The iPad has its own data until iCloud sync arrives.
+
+To take your habits over to the iPad now, back up on the iPhone (**Settings › Data**), save the
+file to iCloud Drive in Files, and restore it on the iPad. Later changes don't travel between the two.
+
 ## Things to know
 
 - **The app expires after 7 days.** It then won't open until you install it again with
   Sideloadly (same steps). Your data is kept as long as you install over it and don't delete it.
 - **Updates:** install a newer .ipa the same way. It replaces the old app and keeps your data.
-- **Before a bigger update**, make a copy of your data first: **Settings › Data › Export to CSV** in
-  Habiti (from M3), and save the zip to Files.
+- **Before a bigger update**, make a backup first: **Settings › Data › Back up** in Habiti
+  (from M4a), and save the file to Files. **Restore from backup** on the same page brings everything
+  back. Older builds have **Export to CSV** instead, which can't be restored.
+- **No widgets** in sideload builds, because a free Apple ID can't sign them. They arrive with
+  TestFlight builds.
 - **No iCloud sync** in sideload builds. Data stays on the phone. Sync arrives with TestFlight
   builds, after enrolment.
 - **Free Apple ID limits:** at most 3 sideloaded apps at once and 10 new app IDs a week.

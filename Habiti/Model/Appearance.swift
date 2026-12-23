@@ -65,6 +65,12 @@ extension AccentPreset {
 
 extension RGBColor {
     var uiColor: UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
+
+    init(_ color: UIColor) {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        color.getRed(&red, green: &green, blue: &blue, alpha: nil)
+        self.init(red: min(max(red, 0), 1), green: min(max(green, 0), 1), blue: min(max(blue, 0), 1))
+    }
 }
 
 /// How Habiti looks: Light or Dark, the accent colour and the background (spec 4.17 and 4.18).
@@ -84,6 +90,8 @@ final class Appearance {
         static let frost = "appearance.frost"
         static let matches = "appearance.matchBackground"
         static let background = "appearance.backgroundDetails"
+        static let dailyUpdate = "appearance.dailyUpdate"
+        static let dailySince = "appearance.dailyUpdateSince"
     }
 
     /// What was worked out from the background image when it was saved.
@@ -102,6 +110,8 @@ final class Appearance {
         frost = defaults.string(forKey: Keys.frost).flatMap(FrostLevel.init(rawValue:)) ?? .standard
         matchesBackground = defaults.bool(forKey: Keys.matches)
         reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        updatesDaily = defaults.bool(forKey: Keys.dailyUpdate)
+        dailySince = defaults.object(forKey: Keys.dailySince) as? Date
         if let data = defaults.data(forKey: Keys.background), let stored = try? JSONDecoder().decode(Details.self, from: data) {
             details = stored
         }
@@ -148,6 +158,16 @@ final class Appearance {
         setIcon(preset)
     }
 
+    /// Puts back the mode and preset of a backup. The wallpaper and Match background belong to this
+    /// device, so they stay as they are (BAK-03).
+    func restore(mode: AppearanceMode, preset: AccentPreset) {
+        self.mode = mode
+        guard preset != self.preset else { return }
+        self.preset = preset
+        defaults.set(preset.rawValue, forKey: Keys.accent)
+        setIcon(preset)
+    }
+
     func chooseMatchBackground() {
         guard usesWallpaper else { return }
         matchesBackground = true
@@ -159,6 +179,19 @@ final class Appearance {
     var accentUIColor: UIColor {
         guard matchesBackground && usesWallpaper else { return preset.uiColor }
         return matchedUIColor
+    }
+
+    /// The accent for small text straight on the background, such as the line under the heading on
+    /// Habits: a darker shade of it (lighter in Dark mode) where the accent itself is hard to read
+    /// (NAV-08).
+    var textAccent: Color {
+        let plan = showsWallpaper ? details?.plan : nil
+        func shade(_ style: UIUserInterfaceStyle, on background: RGBColor) -> UIColor {
+            RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))).readable(on: background).uiColor
+        }
+        let light = shade(.light, on: plan?.lightBackground ?? .white)
+        let dark = shade(.dark, on: plan?.darkBackground ?? .black)
+        return Color(uiColor: UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 
     /// The colour matched to the current image. An almost grey image gives Graphite.
@@ -230,6 +263,7 @@ final class Appearance {
             // Turning the option off deletes the image (BG-07), and the accent goes back to the last
             // preset (MBG-01).
             matchesBackground = false
+            updatesDaily = false
             removeImage()
         }
     }
@@ -244,6 +278,46 @@ final class Appearance {
         }.value
         try save(prepared, updatedAt: .now)
     }
+
+    /// Set Habiti Background (BG-03): switches the wallpaper on if needed, and saves the image.
+    func setBackgroundFromShortcut(_ data: Data) async throws {
+        try await setBackground(data)
+        usesWallpaper = true
+    }
+
+    // MARK: Daily update (BG-04, BG-05)
+
+    /// Whether the user has set up a daily automation in Shortcuts, so that Habiti can say when it stops
+    /// working.
+    var updatesDaily: Bool {
+        didSet {
+            guard updatesDaily != oldValue else { return }
+            defaults.set(updatesDaily, forKey: Keys.dailyUpdate)
+            dailySince = updatesDaily ? .now : nil
+        }
+    }
+
+    /// When the daily option was switched on.
+    private(set) var dailySince: Date? {
+        didSet { defaults.set(dailySince, forKey: Keys.dailySince) }
+    }
+
+    /// The last update, when none has come for 3 days while the daily option is on (BG-05). Before the first
+    /// update, it is when the option was switched on.
+    func missedUpdatesSince(now: Date = .now) -> Date? {
+        guard updatesDaily, usesWallpaper, let dailySince else { return nil }
+        let last = max(updatedAt ?? dailySince, dailySince)
+        return now.timeIntervalSince(last) >= 3 * 24 * 60 * 60 ? last : nil
+    }
+
+    #if DEBUG
+    /// For the screenshot of the note about missed updates (M4-15).
+    func pretendDailyUpdate(since date: Date) {
+        updatesDaily = true
+        dailySince = date
+        details?.updatedAt = date
+    }
+    #endif
 
     /// Changes how strongly the image is frosted.
     func setFrost(_ level: FrostLevel) async throws {

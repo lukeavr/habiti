@@ -33,7 +33,8 @@ struct HabitsScreen: View {
             Group {
                 switch period {
                 case .day:
-                    DayView()
+                    // After a restore the days are all new, so Day view opens on today again.
+                    DayView().id(shell.restores)
                 case .week, .month, .year:
                     OverviewScreen(period: period)
                 }
@@ -44,13 +45,8 @@ struct HabitsScreen: View {
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
             .safeAreaBar(edge: .top) {
                 VStack(spacing: 0) {
-                    if period == .day {
-                        // DV-01: the date and progress sit above the picker.
-                        DayHeader()
-                            .padding(.horizontal, 16)
-                            .padding(.top, 4)
-                            .padding(.bottom, 10)
-                    }
+                    // NAV-08: the heading and the picker stay where they are in every view.
+                    HabitsHeading()
                     Picker("View", selection: $shell.period) {
                         ForEach(HabitsPeriod.allCases) { period in
                             Text(period.title).tag(period)

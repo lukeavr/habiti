@@ -43,6 +43,8 @@ struct HabitDraft: Equatable {
     var partialMinimum: Double = 0.5
 
     var tapOverride: TapBehaviour?
+    /// The amount one tap adds, for "Adds an amount" (SET-05). Nil means the step.
+    var tapAmount: Double?
     var swipeOverride: SwipeBehaviour?
 
     var start: LocalDay
@@ -161,6 +163,9 @@ struct HabitDraft: Equatable {
             if Amount.rounded(step) <= 0 {
                 return String(localized: "The step must be more than 0.")
             }
+            if tapOverride == .addAmount, let tapAmount, Amount.rounded(tapAmount) <= 0 {
+                return String(localized: "The amount a tap adds must be more than 0.")
+            }
         }
         if endKind == .onDate && endDate < start {
             return String(localized: "The end date is before the start date.")
@@ -214,6 +219,7 @@ struct HabitDraft: Equatable {
             partialMinimum = measure.partialMinimum
         }
         tapOverride = habit.tapBehaviour
+        tapAmount = habit.tapAmount
         swipeOverride = habit.swipeBehaviour
         start = rules.start
         switch rules.end {

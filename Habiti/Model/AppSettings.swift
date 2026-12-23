@@ -215,6 +215,55 @@ final class AppSettings {
     /// Every unit that has its own chips, for Settings › Logging.
     var unitsWithChips: [String] { chipsByUnit.keys.sorted() }
 
+    // MARK: Backup (BAK-03)
+
+    /// The settings that go in a backup: everything except what belongs to this device, such as its ID.
+    func backup(appearance: Appearance) -> Backup.Settings {
+        var saved = Backup.Settings()
+        saved.userName = userName
+        saved.weekStart = weekStart
+        saved.dayBoundaries = boundaries
+        saved.tap = tapDefault.rawValue
+        saved.swipe = swipeDefault.rawValue
+        saved.chips = chipsByUnit
+        saved.timeframe = timeframe
+        saved.summaryCards = summaryCards
+        saved.habitCards = habitCards
+        saved.haptics = hapticsOn
+        saved.sounds = soundsOn
+        saved.soundStyle = soundStyle.rawValue
+        saved.eveningSummary = eveningSummaryOn
+        saved.eveningSummaryMinutes = eveningSummaryMinutes
+        saved.snoozeOptions = ReminderPlanner.Snooze.allCases.filter(snoozeOptions.contains).map(\.rawValue)
+        saved.appearanceMode = appearance.mode.rawValue
+        saved.accent = appearance.preset.rawValue
+        return saved
+    }
+
+    /// Puts back the settings of a backup. One that is missing or unknown goes back to its default.
+    func restore(_ saved: Backup.Settings, appearance: Appearance) {
+        userName = saved.userName ?? ""
+        weekStart = saved.weekStart
+        boundaries = saved.dayBoundaries ?? DayBoundaryHistory()
+        let tap = saved.tap.flatMap(TapBehaviour.init(rawValue:)) ?? .smart
+        tapDefault = tap == .addAmount ? .smart : tap
+        swipeDefault = saved.swipe.flatMap(SwipeBehaviour.init(rawValue:)) ?? .complete
+        chipsByUnit = saved.chips ?? [:]
+        timeframe = saved.timeframe ?? .last30Days
+        summaryCards = saved.summaryCards ?? CardLayout()
+        habitCards = saved.habitCards ?? CardLayout()
+        hapticsOn = saved.haptics ?? true
+        soundsOn = saved.sounds ?? true
+        soundStyle = saved.soundStyle.flatMap(SoundStyle.init(rawValue:)) ?? .marimba
+        eveningSummaryOn = saved.eveningSummary ?? true
+        eveningSummaryMinutes = saved.eveningSummaryMinutes.flatMap { (0..<1440).contains($0) ? $0 : nil } ?? 20 * 60
+        snoozeOptions = saved.snoozeOptions.map { Set($0.compactMap(ReminderPlanner.Snooze.init(rawValue:))) } ?? Set(ReminderPlanner.Snooze.allCases)
+        appearance.restore(
+            mode: saved.appearanceMode.flatMap(AppearanceMode.init(rawValue:)) ?? .system,
+            preset: saved.accent.flatMap(AccentPreset.init(rawValue:)) ?? .teal
+        )
+    }
+
     /// Back to the first-launch settings, for Delete all data (SET-01).
     func reset() {
         userName = ""

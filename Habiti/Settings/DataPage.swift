@@ -3,11 +3,14 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Settings › Data: export, import from Habitify, undo the last import, and delete everything.
+/// Settings › Data: back up and restore, export, import from Habitify, undo the last import, and delete
+/// everything.
 struct DataPage: View {
     @Environment(HabitStore.self) private var store
+    @Environment(Appearance.self) private var appearance
 
-    @State private var exported: ExportedFile?
+    @State private var shared: SharedFile?
+    @State private var choosingBackup = false
     @State private var choosingFile = false
     @State private var opening = false
     @State private var importer: HabitifyImporter?
@@ -16,14 +19,18 @@ struct DataPage: View {
     @State private var askDelete = false
     @State private var confirmDelete = false
 
-    private struct ExportedFile: Identifiable {
-        let url: URL
-        var id: URL { url }
-    }
-
     var body: some View {
         let _ = store.revision
         HabitiForm {
+            Section {
+                Button("Back up…", systemImage: "externaldrive.badge.plus") { backUp() }
+                    .accessibilityIdentifier("data.backup")
+                Button("Restore from backup…", systemImage: "clock.arrow.circlepath") { choosingBackup = true }
+                    .accessibilityIdentifier("data.restore")
+            } footer: {
+                Text("One file with your habits, their history and your settings. It isn't encrypted, so anyone who has the file can read it.")
+            }
+
             Section {
                 Button("Export to CSV…", systemImage: "square.and.arrow.up") { export() }
                     .accessibilityIdentifier("data.export")
@@ -71,15 +78,16 @@ struct DataPage: View {
             if case .success(let url) = result { open(url) }
         }
         .sheet(item: $importer) { ImportPreview(importer: $0) }
-        .sheet(item: $exported) { ShareSheet(url: $0.url) }
-        .alert("Import from Habitify", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        .sheet(item: $shared) { ShareSheet(url: $0.url) }
+        .restoresBackup(isChoosing: $choosingBackup)
+        .alert("Data", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") {}
         } message: {
             Text(problem ?? "")
         }
-        // SET-01: the first alert offers an export, and the second asks to confirm.
+        // SET-01: the first alert offers a backup, and the second asks to confirm.
         .alert("Delete all data?", isPresented: $askDelete) {
-            Button("Export first") { export() }
+            Button("Back up first") { backUp() }
             Button("Delete everything", role: .destructive) {
                 // The second alert can only open once the first has closed.
                 Task { @MainActor in
@@ -99,9 +107,19 @@ struct DataPage: View {
         }
     }
 
+    private func backUp() {
+        Task {
+            do {
+                shared = SharedFile(url: try await store.writeBackup(appearance: appearance))
+            } catch {
+                problem = String(localized: "The backup couldn't be made. Check that your device has free space.")
+            }
+        }
+    }
+
     private func export() {
         do {
-            exported = ExportedFile(url: try DataExport.makeZip(store: store))
+            shared = SharedFile(url: try DataExport.makeZip(store: store))
         } catch {
             problem = String(localized: "The export couldn't be made. Check that your iPhone has free space.")
         }
@@ -137,7 +155,7 @@ struct DataPage: View {
 }
 
 /// The iOS share sheet.
-private struct ShareSheet: UIViewControllerRepresentable {
+struct ShareSheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

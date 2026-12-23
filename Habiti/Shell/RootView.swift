@@ -38,10 +38,20 @@ final class ShellState {
     /// back to Settings shows the same sub-page, and cleared each time the app goes to the
     /// background, so every app open starts on the Settings list (NAV-03).
     var settingsPath = NavigationPath()
+    /// The page open from the Settings list. On iPad it shows beside the list, and `settingsPath` holds only
+    /// the pages opened from it (IPD-03).
+    var settingsPage: SettingsPage?
     /// The day Day view is showing just below its top bar, named by the header above the picker
     /// (DV-01). Nil until Day view reports one, which means today.
     var dayInView: LocalDay?
-    /// Set when the app was opened from a notification, so the greeting doesn't show (LCH-02).
+    /// The week, month or year that fills most of the screen, for the heading (NAV-09). Nil until the
+    /// list reports one.
+    var overviewInView: OverviewPeriod?
+    /// Whether Day view has settled on the day it opens on, so that the welcome can go (LCH-01).
+    var dayReady = false
+    /// How many times the habits have been replaced by those of a backup.
+    var restores = 0
+    /// Set when the app was opened from a notification or a link, so the welcome doesn't show (LCH-02).
     var openedFromNotification = false
     /// A log screen to open, from a reminder's Log… button (spec 5.2).
     var pendingLog: PendingLog?
@@ -65,6 +75,35 @@ final class ShellState {
         selection = .habits
     }
 
+    /// Opens what a widget links to (spec section 6). A link to a habit that is gone opens its screen.
+    func open(_ url: URL, store: HabitStore) {
+        guard url.scheme == WidgetLink.scheme else { return }
+        openedFromNotification = true
+        editor = nil
+        let parts = url.pathComponents.filter { $0 != "/" }
+        let habit = parts.first.flatMap(UUID.init(uuidString:))
+        switch url.host() {
+        case "log":
+            guard let habit, parts.count == 2, let day = Int(parts[1]) else { return }
+            habitsPath = []
+            period = .day
+            pendingLog = PendingLog(habitID: habit, day: LocalDay(daysSinceEpoch: day), slot: nil)
+        case "habit":
+            guard let habit, store.habit(id: habit) != nil else { return }
+            statisticsPath = [HabitRoute(habitID: habit)]
+            selection = .statistics
+        case "statistics":
+            statisticsPath = []
+            selection = .statistics
+        case "week", "month", "year":
+            habitsPath = []
+            period = url.host() == "week" ? .week : url.host() == "month" ? .month : .year
+            selection = .habits
+        default:
+            openDay(store.today)
+        }
+    }
+
     /// Whether Habit detail is open on the current screen. The back swipe goes back there, and the
     /// screen swipe is off (NAV-03).
     var showsDetail: Bool {
@@ -75,13 +114,37 @@ final class ShellState {
         }
     }
 
+    /// Opens a page of Settings.
+    func openSettings(_ page: SettingsPage, isWide: Bool) {
+        settingsPage = page
+        settingsPath = isWide ? NavigationPath() : NavigationPath([page])
+        selection = .settings
+    }
+
+    /// Back to the Settings list.
+    func closeSettingsPages() {
+        settingsPath = NavigationPath()
+        settingsPage = nil
+    }
+
+    /// Closes any open page about a habit, before a restore replaces the habits.
+    func closeHabitPages() {
+        habitsPath = []
+        statisticsPath = []
+        dayInView = nil
+        overviewInView = nil
+        dayRequest = nil
+        editingStatistics = false
+    }
+
     /// Back to how the app starts, for Delete all data (SET-01).
     func reset() {
-        settingsPath = NavigationPath()
+        closeSettingsPages()
         habitsPath = []
         statisticsPath = []
         period = .day
         dayInView = nil
+        overviewInView = nil
         dayRequest = nil
         editingStatistics = false
         selection = .habits
@@ -101,13 +164,14 @@ struct HabitRoute: Hashable {
 ///   back. Tapping a tab slides the new screen in from its side in about 0.35 seconds, and the
 ///   glass disc moves in step. There is a gentle rubber band at both ends and no wrap-around.
 ///   With Reduce Motion on, taps and swipes cross-fade instead (FD11, M2-13 to M2-15).
-/// - The standard TabView draws only the tab bar, with the moving glass disc, at the bottom of the
-///   screen. Its pages are empty and clear, so the pager shows through the glass.
-/// - The + button is Habiti's own glass circle beside the tab bar, on Habits only (NAV-06). Going
-///   to Habits, the tab bar shifts left over about 0.6 seconds and a small bubble pops out of its
-///   right-hand side and grows into the + button. Leaving Habits, the button shrinks back into the
-///   bar and the bar shifts back to the centre. It is drawn by Habiti rather than as a tab with the
-///   prominent role, because iOS's own change between the two layouts can't be slowed or shaped.
+/// - On iPhone, and in a narrow iPad window, `NavigationBar` floats at the bottom of the screen over the
+///   pager. The + button is a glass circle beside it, on Habits only (NAV-06). The bar and the button
+///   together are as wide as the bar alone on the other screens, so the bottom of the screen looks
+///   equally full everywhere (NAV-11). Leaving Habits, the button shrinks back into the bar, and the bar
+///   then grows to the right into its place. Going to Habits is the reverse. The bar's left edge never
+///   moves.
+/// - On iPad the standard TabView draws only its tab bar, at the top of the screen (IPD-01). Its pages are
+///   empty and clear, so the pager shows through. The + button floats at the bottom right.
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
@@ -119,61 +183,70 @@ struct RootView: View {
     @Namespace private var namespace
 
     @State private var showOnboarding = false
-    @State private var greeting: String?
+    /// The welcome covers the app from the first frame of a fresh open (LCH-01, LCH-02).
+    @State private var showWelcome = AppEnvironment.shared.showsWelcome
     @State private var didLaunch = false
     /// The pager's position: 0 for Statistics, 1 for Habits, 2 for Settings.
     @State private var position: CGFloat = 1
     /// How far the finger has moved the pager, in points.
     @State private var dragOffset: CGFloat = 0
     @State private var logTarget: LogTarget?
+    /// Where iPad's tab bar at the top ends.
+    @State private var tabBarBottom: CGFloat = 0
 
-    /// The height of the tab bar area at the bottom, above the home indicator.
-    private static let tabAreaHeight: CGFloat = 96
-    /// How much room the screens leave at the bottom for the tab bar.
-    static let barInset: CGFloat = 72
-    /// The + button's size, the same height as the tab bar.
-    private static let addSize: CGFloat = 62
-    /// The space between the tab bar and the + button.
+    /// How much room the screens leave at the bottom for the navigation bar.
+    nonisolated static let barInset: CGFloat = 72
+    /// The + button's size, the same height as the navigation bar.
+    private static let addSize = NavigationBar.height
+    /// The space between the navigation bar and the + button.
     private static let addGap: CGFloat = 8
-    /// The width of the three-tab bar on iPhone, measured from the simulator screenshots. The bar
-    /// sizes itself to its tabs and sits in the middle of the screen.
+    /// The width of the navigation bar next to the + button: the width Apple gives a bar with these three
+    /// tabs.
     private static let barWidth: CGFloat = 272
+    /// The width of the bar on its own (NAV-11).
+    private static let fullBarWidth = barWidth + addGap + addSize
 
     var body: some View {
         @Bindable var shell = shell
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
             ZStack(alignment: .bottom) {
+                // iPadOS's tab bar fills the window, so it goes behind the screens: in front of them, its
+                // empty pages would take every tap. The screens start under the bar, so they never cover it.
+                if !isCompact { tabBar.ignoresSafeArea(edges: .bottom) }
                 pager(width: width)
+                    // On iPad the screens start under the tab bar at the top (IPD-01).
+                    .padding(.top, isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0))
                     .gesture(screenSwipe(width: width))
-                tabBar
-                    // NAV-06: on Habits the bar shifts left to make room for the + button, so the
-                    // bar and the button sit together in the middle. A slow, gentle spring.
-                    .offset(x: barShifted ? -(Self.addSize + Self.addGap) / 2 : 0)
-                    .animation(Self.barShift(reduceMotion: reduceMotion), value: barShifted)
-                    .frame(height: Self.tabAreaHeight + geometry.safeAreaInsets.bottom)
-                    .ignoresSafeArea(edges: .bottom)
+                if isCompact { navigationBar(in: geometry) }
             }
             .overlay {
                 addButtonLayer(in: geometry)
+            }
+            .background {
+                // Behind iPad's tab bar, above the screens. Statistics and Settings are grey.
+                if !isCompact { Color.clear.habitiBackground(list: shell.selection == .settings, grouped: shell.selection != .habits) }
             }
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size
             }
         }
+        // VoiceOver reads the welcome alone while it covers the app.
+        .accessibilityHidden(showWelcome)
         .sheet(item: $shell.editor) { target in
             HabitEditorSheet(target: target, today: store.today)
+                .presentationSizing(.form)
                 .navigationTransition(.zoom(sourceID: "add", in: namespace))
         }
         .sheet(item: $logTarget) { target in
             LogSheet(target: target)
         }
-        .overlay(alignment: .top) {
-            if let greeting {
-                GreetingCapsule(text: greeting)
-                    .padding(.top, 60)
-                    .transition(.opacity)
-                    .onTapGesture { dismissGreeting() }
+        .overlay {
+            if showWelcome {
+                WelcomeView(greeting: settings.greeting, ready: shell.dayReady) {
+                    withAnimation(.easeIn(duration: 0.15)) { showWelcome = false }
+                }
+                .transition(.opacity)
             }
         }
         .fullScreenCover(isPresented: $showOnboarding) {
@@ -212,34 +285,46 @@ struct RootView: View {
         shell.selection == .habits && shell.habitsPath.isEmpty
     }
 
-    /// On iPhone the tab bar is at the bottom and shifts to make room. On iPad it is at the top,
-    /// so the + button floats at the bottom right and nothing shifts.
-    private var barShifted: Bool {
-        showsAdd && horizontalSizeClass == .compact
+    /// On iPhone, and in a narrow iPad window, the navigation bar is at the bottom. On iPad it is at the
+    /// top, so the + button floats at the bottom right and nothing changes width.
+    private var isCompact: Bool { horizontalSizeClass == .compact }
+
+    /// The centre line of the navigation bar and the + button: they sit 12 points lower than the home
+    /// indicator area, as Apple's bar does.
+    private static func barCentreY(_ geometry: GeometryProxy) -> CGFloat {
+        let bottom = geometry.safeAreaInsets.bottom
+        return geometry.size.height + bottom - max(bottom - 12, 8) - addSize / 2
     }
 
-    private static func barShift(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.15)
+    /// The navigation bar. It makes room for the + button and takes the room back (NAV-11).
+    private func navigationBar(in geometry: GeometryProxy) -> some View {
+        let full = min(Self.fullBarWidth, geometry.size.width - 16)
+        let width = showsAdd ? full - Self.addGap - Self.addSize : full
+        return NavigationBar(width: width, selection: shell.selection) { tabSelection.wrappedValue = $0 }
+            .animation(barAnimation, value: showsAdd)
+            // The left edge stays where it is on every screen.
+            .frame(width: full, alignment: .leading)
+            .position(x: geometry.size.width / 2, y: Self.barCentreY(geometry))
     }
 
-    /// The + button, placed beside the tab bar. It pops out of the bar's right-hand side as a small
+    /// The bar's slow, gentle spring (NAV-06). Leaving Habits, it starts once the + button has gone, so
+    /// the two never overlap (NB2).
+    private var barAnimation: Animation {
+        let motion: Animation = reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.6, bounce: 0.15)
+        return showsAdd ? motion : motion.delay(reduceMotion ? 0.12 : 0.2)
+    }
+
+    /// The + button, placed beside the navigation bar. It pops out of the bar's right-hand side as a small
     /// bubble and grows into the button (NAV-06).
     @ViewBuilder
     private func addButtonLayer(in geometry: GeometryProxy) -> some View {
-        let compact = horizontalSizeClass == .compact
         let size = geometry.size
-        let bottom = geometry.safeAreaInsets.bottom
-        // The tab bar's centre line: it sits 12 points lower than the home indicator area, and is
-        // as tall as the button.
-        let centreY = size.height + bottom - max(bottom - 12, 8) - Self.addSize / 2
-        // With the bar shifted left by half the button and gap, the bar's right edge lands here.
-        let barRight = size.width / 2 + Self.barWidth / 2 - (Self.addSize + Self.addGap) / 2
-        let centreX = compact
-            ? barRight + Self.addGap + Self.addSize / 2
-            : size.width - 24 - Self.addSize / 2
-        let centre = CGPoint(x: centreX, y: compact ? centreY : size.height - 24 - Self.addSize / 2)
+        let full = min(Self.fullBarWidth, size.width - 16)
+        let centre = isCompact
+            ? CGPoint(x: (size.width + full - Self.addSize) / 2, y: Self.barCentreY(geometry))
+            : CGPoint(x: size.width - 24 - Self.addSize / 2, y: size.height - 24 - Self.addSize / 2)
         // The bubble starts at the bar's right-hand edge, and grows about its own centre.
-        let popDistance = compact ? Self.addGap + Self.addSize / 2 : 0
+        let popDistance = isCompact ? Self.addGap + Self.addSize / 2 : 0
         let anchor = UnitPoint(x: centre.x / max(size.width, 1), y: centre.y / max(size.height, 1))
         ZStack {
             if showsAdd {
@@ -255,13 +340,13 @@ struct RootView: View {
         .animation(addAnimation, value: showsAdd)
     }
 
-    /// The bubble grows out a moment after the bar starts to move, with a little bounce. Going
-    /// away, it shrinks back into the bar quickly, before the bar has finished moving.
+    /// The bubble grows out once the bar has cleared its place, with a little bounce. Going away, it shrinks
+    /// back into the bar quickly, before the bar grows.
     private var addAnimation: Animation {
-        if reduceMotion { return .easeInOut(duration: 0.25) }
+        if reduceMotion { return showsAdd ? .easeInOut(duration: 0.2).delay(0.15) : .easeInOut(duration: 0.12) }
         return showsAdd
-            ? .spring(duration: 0.5, bounce: 0.35).delay(0.15)
-            : .easeIn(duration: 0.22)
+            ? .spring(duration: 0.5, bounce: 0.35).delay(isCompact ? 0.28 : 0)
+            : .easeIn(duration: 0.2)
     }
 
     // MARK: Pager
@@ -309,17 +394,17 @@ struct RootView: View {
         }
     }
 
-    /// The native tab bar on its own. Its pages are empty: the screens
-    /// themselves live in the pager behind it.
+    /// iPadOS's tab bar on its own (IPD-01). Its pages are empty: the screens themselves live in the pager
+    /// in front of it.
     private var tabBar: some View {
         TabView(selection: tabSelection) {
-            Tab("Statistics", systemImage: "chart.bar.fill", value: AppTab.statistics) {
+            Tab(AppTab.statistics.title, systemImage: AppTab.statistics.symbol, value: AppTab.statistics) {
                 clearPage
             }
-            Tab("Habits", systemImage: "checkmark.circle.fill", value: AppTab.habits) {
+            Tab(AppTab.habits.title, systemImage: AppTab.habits.symbol, value: AppTab.habits) {
                 clearPage
             }
-            Tab("Settings", systemImage: "gearshape.fill", value: AppTab.settings) {
+            Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
                 clearPage
             }
         }
@@ -329,6 +414,12 @@ struct RootView: View {
     private var clearPage: some View {
         Color.clear
             .background(ClearTabPageBackground())
+            // A tab's page starts where the tab bar ends.
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .global).minY
+            } action: { top in
+                if top > 0 { tabBarBottom = top }
+            }
             .accessibilityHidden(true)
     }
 
@@ -342,7 +433,7 @@ struct RootView: View {
                     if shell.habitsPath.isEmpty { shell.scrollToNowToken += 1 } else { shell.habitsPath = [] }
                 }
                 if newValue == .statistics { shell.statisticsPath = [] }
-                if newValue == .settings { shell.settingsPath = NavigationPath() }
+                if newValue == .settings { shell.closeSettingsPages() }
             } else {
                 // NAV-01: the light selection haptic as the screen slides over.
                 store.feedback.play(.selection, settings: settings)
@@ -359,7 +450,8 @@ struct RootView: View {
     /// Inside a Settings sub-page, a swipe that starts at the left edge is the standard back swipe,
     /// so the screen swipe leaves that strip alone (NAV-03).
     private var screenSwipeEdgeExclusion: CGFloat {
-        shell.selection == .settings && !shell.settingsPath.isEmpty ? 28 : 0
+        // On iPad the page is on the right, so its back swipe starts in the middle of the screen.
+        isCompact && shell.selection == .settings && !shell.settingsPath.isEmpty ? 28 : 0
     }
 
     /// Swipes between the three screens (NAV-02). A swipe must travel at least 25% of the screen
@@ -433,7 +525,7 @@ struct RootView: View {
 
     private var celebration: Binding<Celebration?> {
         Binding {
-            showOnboarding ? nil : store.celebrations.first
+            showOnboarding || showWelcome ? nil : store.celebrations.first
         } set: { value in
             if value == nil, !store.celebrations.isEmpty {
                 store.celebrations.removeFirst()
@@ -460,23 +552,6 @@ struct RootView: View {
         }
         settings.onboardingDone = true
         openPendingLog(shell.pendingLog)
-        // LCH-02: no greeting when the app is opened from a notification.
-        guard !shell.openedFromNotification else { return }
-        // The greeting fades in over the Habits screen for under a second, only on a fresh launch
-        // (LCH-01, LCH-02). It never delays using the app.
-        withAnimation(.easeOut(duration: 0.2)) {
-            greeting = settings.greeting
-        }
-        Task {
-            try? await Task.sleep(for: .milliseconds(850))
-            dismissGreeting()
-        }
-    }
-
-    private func dismissGreeting() {
-        withAnimation(.easeIn(duration: 0.15)) {
-            greeting = nil
-        }
     }
 }
 
@@ -525,20 +600,6 @@ private struct BubbleEffect: ViewModifier {
     }
 }
 
-/// The launch greeting: a glass capsule (LCH-01).
-struct GreetingCapsule: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.headline)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .glassEffect(.regular, in: .capsule)
-            .accessibilityIdentifier("greeting")
-    }
-}
-
 /// The app window's full size, bars included.
 private struct WindowSize: Equatable {
     let size: CGSize
@@ -571,7 +632,7 @@ enum BuildInfo {
 
 /// SwiftUI on iOS has no way to make a tab's page transparent, and UIKit gives each page an opaque
 /// system background. This clears the backgrounds between an empty tab page and its tab bar
-/// controller, so the pager behind the tab bar shows through the glass, as content scrolls under it.
+/// controller, so that the app's own background shows behind the tab bar.
 private struct ClearTabPageBackground: UIViewRepresentable {
     func makeUIView(context: Context) -> ClearingView { ClearingView() }
     func updateUIView(_ uiView: ClearingView, context: Context) {}

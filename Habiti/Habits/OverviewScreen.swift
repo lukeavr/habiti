@@ -17,6 +17,11 @@ struct CalendarMonth: Hashable, Identifiable {
     }
 
     var id: Int { year * 12 + month - 1 }
+
+    init(id: Int) {
+        self.init(year: id / 12, month: id % 12 + 1)
+    }
+
     var first: LocalDay { LocalDay(year: year, month: month, day: 1)! }
     var last: LocalDay { first.adding(days: LocalDay.daysIn(month: month, year: year) - 1) }
 
@@ -29,13 +34,15 @@ struct CalendarMonth: Hashable, Identifiable {
 
     /// "December 2026".
     var title: String { first.date.formatted(.dateTime.month(.wide).year()) }
+    /// "Dec 2026", above the grid in Month view (NAV-08).
+    var label: String { first.date.formatted(.dateTime.month(.abbreviated).year()) }
     /// "Dec".
     var shortTitle: String { first.date.formatted(.dateTime.month(.abbreviated)) }
 
     /// Every month from the one holding `first` to the one holding `last`.
     static func months(from first: LocalDay, through last: LocalDay) -> [CalendarMonth] {
         let start = CalendarMonth(first).id, end = max(CalendarMonth(last).id, start)
-        return (start...end).map { CalendarMonth(year: $0 / 12, month: $0 % 12 + 1) }
+        return (start...end).map { CalendarMonth(id: $0) }
     }
 }
 
@@ -70,9 +77,45 @@ enum HeatMapColour {
 struct OverviewScreen: View {
     let period: HabitsPeriod
 
+    var body: some View {
+        // A new scroll position, and new places on the screen, for each view.
+        OverviewList(period: period).id(period)
+    }
+}
+
+/// Where each period is on the screen. A plain class, so recording positions while scrolling doesn't
+/// redraw the view.
+private final class PeriodPlaces {
+    var places: [Int: ClosedRange<CGFloat>] = [:]
+    var visible: ClosedRange<CGFloat> = 0...0
+    var atStart = false
+
+    /// Periods out of view don't report where they are, so one recorded on the wrong side of this one
+    /// is out of date, and is forgotten until it is laid out again.
+    func set(_ place: ClosedRange<CGFloat>, for id: Int) {
+        places = places.filter {
+            $0.key < id ? $0.value.upperBound <= place.lowerBound + 1 : $0.value.lowerBound >= place.upperBound - 1
+        }
+        places[id] = place
+    }
+
+    /// The period the heading names (NAV-09).
+    var inView: Int? {
+        PeriodInView.choose(
+            places.map { .init(id: $0.key, top: $0.value.lowerBound, bottom: $0.value.upperBound) },
+            top: visible.lowerBound, bottom: visible.upperBound, atStart: atStart
+        )
+    }
+}
+
+private struct OverviewList: View {
+    let period: HabitsPeriod
+
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var places = PeriodPlaces()
 
     private static let endID = "end"
 
@@ -80,22 +123,27 @@ struct OverviewScreen: View {
         TimelineView(.everyMinute) { context in
             let today = settings.clock.habitDay(containing: context.date)
             let first = min(Overviews.firstDay(of: store.trackedHabits()) ?? today, today)
+            let last = OverviewPeriod(period, containing: today).id
+            // YR-03: a year before the first habit isn't shown.
+            let ids = Array(stride(from: OverviewPeriod(period, containing: first).id, through: last, by: period == .week ? 7 : 1))
+            let bar = sizeClass == .compact ? RootView.barInset : 0
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: period == .week ? 28 : 32) {
-                        switch period {
-                        case .week:
-                            ForEach(weeks(from: first, through: today), id: \.self) { start in
-                                WeekBars(start: start, today: today)
+                        ForEach(ids, id: \.self) { id in
+                            Group {
+                                switch period {
+                                case .week: WeekBars(start: LocalDay(number: id), today: today)
+                                case .month: MonthHeatMap(month: CalendarMonth(id: id), today: today)
+                                case .day, .year: YearHeatMap(year: id, today: today, isFirst: id == ids.first)
+                                }
                             }
-                        case .month:
-                            ForEach(CalendarMonth.months(from: first, through: today)) { month in
-                                MonthHeatMap(month: month, today: today)
-                            }
-                        default:
-                            // YR-03: a year before the first habit isn't shown.
-                            ForEach(first.year...today.year, id: \.self) { year in
-                                YearHeatMap(year: year, today: today)
+                            .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                                let frame = proxy.frame(in: .global)
+                                return frame.minY...max(frame.maxY, frame.minY)
+                            } action: { place in
+                                places.set(place, for: id)
+                                updateInView()
                             }
                         }
                         Color.clear.frame(height: 1).id(Self.endID)
@@ -107,20 +155,31 @@ struct OverviewScreen: View {
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 .defaultScrollAnchor(.top, for: .alignment)
+                .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                    // The space between the top bar and the navigation bar, which is at the top on iPad.
+                    let frame = proxy.frame(in: .global)
+                    return frame.minY...max(frame.maxY - bar, frame.minY)
+                } action: { visible in
+                    places.visible = visible
+                    updateInView()
+                }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentSize.height > geometry.containerSize.height && geometry.contentOffset.y + geometry.contentInsets.top < 1
+                } action: { _, atStart in
+                    places.atStart = atStart
+                    updateInView()
+                }
                 .onChange(of: shell.scrollToNowToken) {
                     withAnimation(.snappy) { proxy.scrollTo(Self.endID, anchor: .bottom) }
                 }
             }
-            // A new scroll position for each view.
-            .id(period)
         }
     }
 
-    private func weeks(from first: LocalDay, through today: LocalDay) -> [LocalDay] {
-        let week = WeekStart.fixed(HabitCalendar.weekStart)
-        let start = week.startOfWeek(containing: first)
-        let count = start.days(until: week.startOfWeek(containing: today)) / 7
-        return (0...max(count, 0)).map { start.adding(days: $0 * 7) }
+    private func updateInView() {
+        guard let id = places.inView else { return }
+        let found = OverviewPeriod(period, id: id)
+        if shell.overviewInView != found { shell.overviewInView = found }
     }
 }
 
@@ -157,7 +216,7 @@ private struct DayCallout: ViewModifier {
                 }
                 .sensoryFeedback(.selection, trigger: shown) { _, new in new }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(Wording.dayCallout(overview)))
+                .accessibilityLabel(Text(Wording.dayLabel(overview)))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { shell.openDay(overview.day) }
                 .accessibilityIdentifier("overview.\(overview.day)")
@@ -165,13 +224,56 @@ private struct DayCallout: ViewModifier {
     }
 }
 
-/// One week: seven bars filled to the day score, with the dates below (WK-01, WK-03).
+/// One week: seven bars filled to the day score, with the dates below (WK-01, WK-03). At accessibility
+/// text sizes the bars become a list (ACC-01).
 private struct WeekBars: View {
     let start: LocalDay
     let today: LocalDay
     @Environment(HabitStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if typeSize.isAccessibilitySize { list } else { bars }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Wording.dayRange(start...start.adding(days: 6)))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(0..<7, id: \.self) { index in
+                let day = start.adding(days: index)
+                let overview = store.overview(of: day, today: today)
+                VStack(alignment: .leading, spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text(Wording.shortDate(day))
+                            Spacer(minLength: 8)
+                            Text(score(overview)).foregroundStyle(Color.habitiSecondary)
+                        }
+                        VStack(alignment: .leading) {
+                            Text(Wording.shortDate(day))
+                            Text(score(overview)).foregroundStyle(Color.habitiSecondary)
+                        }
+                    }
+                    .font(.body.weight(day == today ? .bold : .regular))
+                    if day <= today {
+                        CompletionBar(share: overview.score ?? 0)
+                    }
+                }
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(DayCallout(overview: overview, today: today))
+            }
+        }
+    }
+
+    private func score(_ overview: DayOverview) -> String {
+        if overview.day > today { return "" }
+        return overview.dueCount == 0 ? String(localized: "Nothing due") : String(localized: "\(overview.doneCount) of \(overview.dueCount) done")
+    }
+
+    private var bars: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 ForEach(0..<7, id: \.self) { index in
@@ -272,8 +374,8 @@ private struct MonthHeatMap: View {
         let nothingDue = (0...days.lowerBound.days(until: days.upperBound))
             .allSatisfy { store.overview(of: days.lowerBound.adding(days: $0), today: today).dueCount == 0 }
         VStack(alignment: .leading, spacing: 10) {
-            Text(month.title)
-                .font(.title3.weight(.bold))
+            Text(month.label)
+                .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             WeekdayLetters()
             MonthGrid(month: month) { day in
@@ -295,6 +397,10 @@ private struct MonthHeatMap: View {
             .overlay {
                 Text(verbatim: "\(overview.day.day)")
                     .font(.subheadline.weight(.medium).monospacedDigit())
+                    .minimumScaleFactor(0.6)
+                    // The cells don't grow, so neither do the numbers past the point where two digits fit
+                    // (ACC-01). VoiceOver reads each day in full.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(numberColour(overview))
             }
             .overlay {
@@ -313,16 +419,32 @@ private struct MonthHeatMap: View {
 private struct YearHeatMap: View {
     let year: Int
     let today: LocalDay
+    /// The first year has no line above it.
+    let isFirst: Bool
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The width of the year's grid.
+    @State private var width: CGFloat = 0
+    @Environment(Appearance.self) private var appearance
+
+    /// YR-02: three months in a row, two with larger text sizes, and four on an iPad in landscape
+    /// (IPD-02).
+    private var columnCount: Int {
+        if typeSize.isAccessibilitySize { return 2 }
+        return width > 700 && appearance.windowSize.width > appearance.windowSize.height ? 4 : 3
+    }
 
     var body: some View {
-        // YR-02: two columns with larger text sizes.
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: typeSize.isAccessibilitySize ? 2 : 3)
-        VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "\(year)")
-                .font(.title3.weight(.bold))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: columnCount)
+        VStack(alignment: .leading, spacing: 20) {
+            // The heading names the year, so the years are only separated by a line (NAV-08). VoiceOver
+            // still announces each one.
+            Rectangle()
+                .fill(isFirst ? AnyShapeStyle(.clear) : AnyShapeStyle(.separator))
+                .frame(height: 1)
+                .accessibilityElement()
+                .accessibilityLabel(Text(verbatim: "\(year)"))
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(1...12, id: \.self) { month in
@@ -330,6 +452,7 @@ private struct YearHeatMap: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private func miniMonth(_ month: CalendarMonth) -> some View {

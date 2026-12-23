@@ -165,6 +165,7 @@ extension Habit {
             let end = pause.endDay.map { LocalDay(number: $0) } ?? .distantFuture
             return start <= end ? start...end : nil
         }
+        .sorted { $0.lowerBound < $1.lowerBound }
     }
 
     /// The pause in force on `day`, if any.

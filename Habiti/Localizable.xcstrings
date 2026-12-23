@@ -578,6 +578,50 @@
           }
         }
       }
+    },
+    "%lld custom taps": {
+      "localizations": {
+        "en-GB": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld custom tap"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld custom taps"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld taps complete %@.": {
+      "localizations": {
+        "en-GB": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tap completes %@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld taps complete %@."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

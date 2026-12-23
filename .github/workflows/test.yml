@@ -16,6 +16,11 @@ on:
       only:
         description: "Run only these tests, separated by spaces, such as HabitiTests HabitiUITests/LaunchTests/testM3Views. Empty runs the full set."
         default: ""
+      device:
+        description: "iPhone or iPad."
+        type: choice
+        options: [iPhone, iPad]
+        default: iPhone
       repeat:
         description: "How many times to run each test. More than once helps to catch one that only fails sometimes."
         default: "1"
@@ -24,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}-${{ inputs.device }}-${{ inputs.only }}
   cancel-in-progress: true
 
 jobs:
@@ -46,18 +51,20 @@ jobs:
 
       - name: Pick a simulator
         id: simulator
-        run: echo "udid=$(scripts/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "udid=$(scripts/pick-simulator.sh ${{ inputs.device || 'iPhone' }})" >> "$GITHUB_OUTPUT"
 
       - name: Build the app and the tests
         # Built before the simulator starts, because a simulator that has just started keeps these small
         # Macs so busy that building takes several times as long.
+        # Signed for the simulator only ("-" is no identity), so that the app and its widgets can share a
+        # folder.
         run: |
           xcodebuild build-for-testing \
             -project Habiti.xcodeproj \
             -scheme Habiti \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
 
       - name: Boot the simulator
         # Booting first keeps the first UI test from timing out on a cold simulator.
@@ -97,7 +104,7 @@ jobs:
             -resultBundlePath build/Test.xcresult \
             ${only[@]+"${only[@]}"} \
             ${again[@]+"${again[@]}"} \
-            CODE_SIGNING_ALLOWED=NO | tee /tmp/test.log
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual | tee /tmp/test.log
 
       - name: Export the screenshots
         if: always()

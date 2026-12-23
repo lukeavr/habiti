@@ -115,15 +115,17 @@ struct StatisticsScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .habitiBackground(grouped: true)
-        .navigationTitle("Statistics")
-        .toolbar {
-            if !habits.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+        .safeAreaBar(edge: .top) {
+            ScreenHeading(title: String(localized: "Statistics"), identifier: "statistics.header") {
+                if !habits.isEmpty {
                     Button("Edit") { withAnimation(.snappy) { shell.editingStatistics = true } }
+                        .buttonStyle(.glass)
                         .accessibilityIdentifier("statistics.edit")
                 }
             }
         }
+        .navigationTitle("Statistics")
+        .toolbarVisibility(.hidden, for: .navigationBar)
     }
 
     // MARK: Summary tiles (STA-02)

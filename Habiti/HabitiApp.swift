@@ -1,3 +1,4 @@
+import AppIntents
 import BackgroundTasks
 import SwiftData
 import SwiftUI
@@ -14,6 +15,7 @@ final class AppEnvironment {
     let appearance: Appearance
     let shell = ShellState()
     let reminders = ReminderScheduler()
+    let widgets: WidgetWriter
 
     static let refreshTaskID = "io.github.lukeavr.habiti.refresh"
     private static let milestoneBaseline = "milestones.baselineDone"
@@ -39,6 +41,7 @@ final class AppEnvironment {
         }
         settings = AppSettings(defaults: defaults)
         store = HabitStore(context: container.mainContext, settings: settings)
+        widgets = WidgetWriter(store: store, appearance: appearance)
         if arguments.contains("-demoData") {
             store.loadDemoData()
         }
@@ -55,11 +58,22 @@ final class AppEnvironment {
                 appearance.useWallpaper(true)
                 try? await appearance.setBackground(SampleWallpaper.data())
                 appearance.chooseMatchBackground()
+                if arguments.contains("-missedWallpaper") {
+                    appearance.pretendDailyUpdate(since: Date(timeIntervalSinceNow: -4 * 24 * 60 * 60))
+                }
             }
         }
         #endif
         reminders.attach(store: store, settings: settings, shell: shell)
-        store.onChange = { [reminders] in reminders.refresh() }
+        store.onChange = { [reminders, widgets] in
+            reminders.refresh()
+            widgets.refresh()
+        }
+        // WID-02: iOS may start Habiti in the background for a tap in the Today widget.
+        WidgetTaps.handler = { [unowned self] habit, day, slot in
+            store.tapFromWidget(habitID: habit, day: day, slot: slot)
+            await finishBackgroundWork()
+        }
 
         // Streaks from before milestones were tracked (M1 data) are recorded without a
         // celebration, so the first M2 launch doesn't celebrate old milestones.
@@ -67,6 +81,12 @@ final class AppEnvironment {
             store.checkMilestones(silently: true)
             defaults.set(true, forKey: Self.milestoneBaseline)
         }
+    }
+
+    /// Whether this open starts with the welcome: not on the very first launch, which shows onboarding,
+    /// and not when a notification or a link opened the app (LCH-02).
+    var showsWelcome: Bool {
+        (settings.onboardingDone || !store.allHabits().isEmpty) && !shell.openedFromNotification
     }
 
     /// Deletes every habit, setting and background image on this device, and goes back to onboarding
@@ -79,35 +99,75 @@ final class AppEnvironment {
         settings.reset()
         reminders.registerCategories()
         reminders.refresh()
+        widgets.refresh()
     }
 
-    /// iOS's background refresh: schedule the next one and top up reminders.
+    /// Brings reminders and widgets up to date now rather than soon, because iOS may pause Habiti as soon as
+    /// the work it was started for ends.
+    func finishBackgroundWork() async {
+        await reminders.reschedule()
+        await widgets.update()
+    }
+
+    /// iOS's background refresh: schedule the next one, and top up reminders and widgets.
     static func backgroundRefresh() async {
         scheduleRefresh()
-        await shared.reminders.reschedule()
+        await shared.finishBackgroundWork()
     }
 
     /// Asks iOS to run the background refresh, which tops up reminders (NTF-02).
     static func scheduleRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 60 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        Task {
+            let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
+            request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 60 * 60)
+            try? await BGTaskScheduler.shared.submitTaskRequest(request)
+        }
+    }
+}
+
+/// Tells the app how it was opened before anything is drawn, so that the welcome doesn't flash up when a
+/// notification or a widget opens it (LCH-02).
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if options.notificationResponse != nil || !options.urlContexts.isEmpty {
+            AppEnvironment.shared.shell.openedFromNotification = true
+        }
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
     }
 }
 
 @main
 struct HabitiApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let environment = AppEnvironment.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-widgetGallery") {
+            WidgetGallery(writer: environment.widgets)
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            root
                 .environment(environment.settings)
                 .environment(environment.store)
                 .environment(environment.shell)
                 .environment(environment.reminders)
                 .environment(environment.appearance)
+                .onOpenURL { environment.shell.open($0, store: environment.store) }
         }
         .modelContainer(environment.container)
         .onChange(of: scenePhase) { _, phase in
@@ -119,11 +179,18 @@ struct HabitiApp: App {
                 environment.store.archiveEndedHabits()
                 environment.store.checkMilestones()
                 environment.reminders.refresh()
+                environment.widgets.refresh()
+                // Siri learns the names of the habits (SC-01).
+                HabitiShortcuts.updateAppShortcutParameters()
+            case .inactive:
+                // On the way out of the app: a new accent colour, day start or first day of the week shows
+                // in the widgets too.
+                environment.widgets.refresh()
             case .background:
                 AppEnvironment.scheduleRefresh()
                 // NAV-03: Settings remembers its sub-page while the app is open, and starts on its
                 // list again at the next app open.
-                environment.shell.settingsPath = NavigationPath()
+                environment.shell.closeSettingsPages()
             default:
                 break
             }
