@@ -45,26 +45,29 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "110 Short date")
     }
 
-    /// DV-16, M4-46: a line close to the top bar settles under it, and a stop elsewhere stays.
+    /// DV-16, M4-46: a line close to the top bar settles under it, and a stop elsewhere stays. The scrolling
+    /// has to stop there by itself, so the check afterwards is switched off.
     @MainActor
     func testSnapsToDateLines() throws {
-        let app = launch(["-longHistory"])
+        continueAfterFailure = true
+        let app = launch(["-longHistory", "-onlySnapping"])
         let line = element(app, "day.line.today")
         let picker = element(app, "habits.period")
         func gap() -> CGFloat { line.frame.minY - picker.frame.maxY }
+        /// Drags the list slowly enough that it doesn't glide on afterwards.
+        func pull(from start: CGFloat, to end: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: start))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: end)),
+                       withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 1)
+            sleep(2)
+        }
         let resting = gap()
-        // Pulled down a little, the list comes back to today.
-        drag(app, from: CGVector(dx: 0.95, dy: 0.5), to: CGVector(dx: 0.95, dy: 0.55))
-        sleep(2)
-        XCTAssertEqual(gap(), resting, accuracy: 1)
-        // Pushed up a little, too.
-        drag(app, from: CGVector(dx: 0.95, dy: 0.6), to: CGVector(dx: 0.95, dy: 0.55))
-        sleep(2)
-        XCTAssertEqual(gap(), resting, accuracy: 1)
-        // Far from every line it stays where the finger left it.
-        drag(app, from: CGVector(dx: 0.95, dy: 0.4), to: CGVector(dx: 0.95, dy: 0.62))
-        sleep(2)
-        XCTAssertGreaterThan(gap(), resting + 100)
+        pull(from: 0.5, to: 0.55)
+        XCTAssertEqual(gap(), resting, accuracy: 1, "Pulled down a little, the list comes back to today")
+        pull(from: 0.6, to: 0.55)
+        XCTAssertEqual(gap(), resting, accuracy: 1, "Pushed up a little, too")
+        pull(from: 0.4, to: 0.62)
+        XCTAssertGreaterThan(gap(), resting + 100, "Far from every line it stays where the finger left it")
         screenshot(app, "111 Stopped between lines")
     }
 

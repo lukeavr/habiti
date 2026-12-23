@@ -267,6 +267,10 @@ struct DayView: View {
     /// Finishes the snapping of DV-16 for a day that wasn't laid out yet when the finger left the list, such
     /// as after a long flick: its place wasn't known then. Most of the time there is nothing left to do.
     private func settleOnNearbyLine(proxy: ScrollViewProxy) {
+        #if DEBUG
+        // Lets a test see where the scrolling itself stops.
+        if ProcessInfo.processInfo.arguments.contains("-onlySnapping") { return }
+        #endif
         guard let day = shell.dayInView, let place = dayStarts.places[day], let start = dayStarts.starts[day] else { return }
         let lines = dayStarts.starts.mapValues { Double(place + $0 - start) }
         let stopped = Double(place - (start - dayStarts.visibleTop))
