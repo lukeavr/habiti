@@ -179,25 +179,27 @@ final class TriggerTests: XCTestCase {
         let label = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not due today'")).firstMatch
         // The list ends there, so it is just above the bar.
         for _ in 0..<10 where !(label.exists && label.isHittable) { app.swipeUp() }
-        // By its label, because the group's own identifier replaces those of its rows.
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Not due test'")).firstMatch
+        // Opening it at the end of the list moves its title up by the height of a row. The row itself can't be
+        // used: iOS still reports it while the group is closed.
+        let closed = label.frame.minY
+        func isOpen() -> Bool { label.frame.minY < closed - 30 }
         func tap(opens: Bool, _ when: String) {
             label.tap()
             sleep(1)
             screenshot(app, "137 Not due today, \(when)")
-            XCTAssertEqual(row.exists, opens, when)
+            XCTAssertEqual(isOpen(), opens, when)
         }
         tap(opens: true, "a tap opens it")
         tap(opens: false, "another closes it")
         swipe(app, from: label, by: -0.15)
-        XCTAssertFalse(row.exists, "Opened by a swipe that was let go early")
+        XCTAssertFalse(isOpen(), "Opened by a swipe that was let go early")
         tap(opens: true, "a tap after a swipe")
         tap(opens: false, "and another")
         swipe(app, from: label, by: -0.4)
         XCTAssertTrue(element(app, "tab.settings").isSelected)
         element(app, "tab.habits").tap()
         sleep(1)
-        XCTAssertFalse(row.exists, "Opened by a swipe")
+        XCTAssertFalse(isOpen(), "Opened by a swipe")
         tap(opens: true, "a tap after changing screen")
     }
 
