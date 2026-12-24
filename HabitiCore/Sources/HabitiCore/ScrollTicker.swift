@@ -2,10 +2,10 @@ import Foundation
 
 /// Decides when scrolling gives a tick (HAP-06): one for every bit of distance, like a wheel with notches.
 public struct ScrollTicker: Sendable {
-    /// The distance between two ticks, in points: a little less than a habit row.
-    public static let spacing = 40.0
+    /// The distance between two ticks, in points: a little more than a habit row.
+    public static let spacing = 72.0
     /// The shortest time between two ticks. A fast flick would otherwise become a buzz.
-    public static let shortestPause = 0.045
+    public static let shortestPause = 0.08
 
     private var notch: Double?
     private var lastTick = -Double.infinity

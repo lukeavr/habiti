@@ -92,21 +92,21 @@ struct ScrollTickerTests {
         return (0...Int(seconds * 120)).filter { ticker.move(to: 5_000 - speed * Double($0) / 120, at: Double($0) / 120) }.count
     }
 
-    @Test("One tick for every 40 points, in both directions")
+    @Test("One tick for every 72 points, in both directions")
     func distance() {
-        #expect((9...10).contains(ticks(speed: 200, seconds: 2)))
-        #expect((9...10).contains(ticks(speed: -200, seconds: 2)))
+        #expect((5...6).contains(ticks(speed: 200, seconds: 2)))
+        #expect((5...6).contains(ticks(speed: -200, seconds: 2)))
         #expect(ticks(speed: 10, seconds: 2) == 0)
     }
 
     @Test("A fast flick stays a ticking and doesn't become a buzz")
-    func fast() { #expect((15...23).contains(ticks(speed: 6_000, seconds: 1))) }
+    func fast() { #expect((8...13).contains(ticks(speed: 6_000, seconds: 1))) }
 
     @Test("A finger that trembles gives one tick at most")
     func trembling() {
         var ticker = ScrollTicker()
         _ = ticker.move(to: 0, at: 0)
-        let ticks = (1...50).filter { ticker.move(to: $0.isMultiple(of: 2) ? 39 : 41, at: Double($0)) }
+        let ticks = (1...50).filter { ticker.move(to: $0.isMultiple(of: 2) ? 71 : 73, at: Double($0)) }
         #expect(ticks.count == 1)
     }
 
@@ -115,7 +115,7 @@ struct ScrollTickerTests {
         var ticker = ScrollTicker()
         _ = ticker.move(to: 0, at: 0)
         ticker.begin()
-        let ticks = [ticker.move(to: 500, at: 1), ticker.move(to: 541, at: 2)]
+        let ticks = [ticker.move(to: 500, at: 1), ticker.move(to: 573, at: 2)]
         #expect(ticks == [false, true])
     }
 }
