@@ -229,12 +229,17 @@ final class ReminderScheduler: NSObject {
         return (habitID, day, time)
     }
 
-    private func makeRequest(_ reminder: PlannedReminder, habits: [UUID: Habit], settings: AppSettings) -> UNNotificationRequest? {
+    /// The title of every reminder. Without one, an automation in Shortcuts with a title filter also ran for
+    /// reminders, whatever text it looked for (TRG-06).
+    static let slotTitle = "Habiti"
+
+    func makeRequest(_ reminder: PlannedReminder, habits: [UUID: Habit], settings: AppSettings) -> UNNotificationRequest? {
         let content = UNMutableNotificationContent()
         switch reminder.kind {
         case .slot(let habitID, let day, let time):
             guard let habit = habits[habitID] else { return nil }
             // NTF-01: "Time to Meditate."
+            content.title = Self.slotTitle
             content.body = String(localized: "Time to \(habit.name).")
             content.sound = .default
             // NTF-04: grouped per habit in Notification Centre.

@@ -32,6 +32,12 @@ public struct PlannedReminder: Sendable, Hashable {
     public var id: String
     public var kind: Kind
     public var fireAt: Date
+
+    public init(id: String, kind: Kind, fireAt: Date) {
+        self.id = id
+        self.kind = kind
+        self.fireAt = fireAt
+    }
 }
 
 /// Works out which reminders to schedule (spec 5.1 and 5.3). Reminders are local notifications
