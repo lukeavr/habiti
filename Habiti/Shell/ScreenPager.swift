@@ -335,6 +335,9 @@ private struct ScreenPane<Content: View>: View {
                     .accessibilityHidden(true)
             }
             .clipShape(shape)
+            // The backing of a screen that is off to the side still lies over the whole window, and the clipping
+            // doesn't count for accessibility. Without this, it took VoiceOver's touches from the screen in view.
+            .contentShape(.accessibility, Rectangle())
             .background {
                 if tab != .habits {
                     EdgeShadow(frame: frame)
