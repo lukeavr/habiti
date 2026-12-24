@@ -20,6 +20,9 @@ struct NavigationBar: View {
     @State private var disc: CGFloat = 1
     /// True while a finger moves the disc.
     @State private var isDragging = false
+    /// How much larger the bar is while a finger holds the disc (NAV-16). On Habits this leaves a little of
+    /// the 8 points between the bar and the + button.
+    private static let heldScale: CGFloat = 1.04
     /// The option under a finger that hasn't moved.
     @State private var pressed: AppTab?
 
@@ -28,13 +31,17 @@ struct NavigationBar: View {
         // every frame on its own, so that neither changes the pace of the other.
         AnimatedValue(value: width) { width in
             AnimatedValue(value: disc) { disc in
-                NavigationBarContent(width: width, disc: disc, isLifted: isDragging || pressed != nil)
+                NavigationBarContent(width: width, disc: disc, isLifted: isHeld)
                     .transaction { $0.animation = nil }
             }
         }
         // This frame can be narrower than what is drawn while the width animates. The extra goes to the right,
         // so the left edge never moves (NAV-11).
         .frame(width: width, height: Self.height, alignment: .leading)
+        // Its own animation, so that the width and the disc keep theirs.
+        .animation(.spring(duration: 0.3, bounce: 0.2)) { bar in
+            bar.scaleEffect(isHeld && !reduceMotion ? Self.heldScale : 1)
+        }
         .overlay { options }
         // A finger that moves takes the disc along. That cancels the tap on the option it started on.
         .coordinateSpace(.named(Self.space))
@@ -44,6 +51,15 @@ struct NavigationBar: View {
             let place = CGFloat(AppTab.screens.firstIndex(of: new) ?? 1)
             if old == new { disc = place } else { withAnimation(discAnimation) { disc = place } }
         }
+    }
+
+    /// Whether a finger holds or moves the disc.
+    private var isHeld: Bool {
+        #if DEBUG
+        // For a screenshot of the bar as it is under a finger.
+        if ProcessInfo.processInfo.arguments.contains("-heldBar") { return true }
+        #endif
+        return isDragging || pressed != nil
     }
 
     private var discAnimation: Animation {
@@ -152,6 +168,8 @@ private struct NavigationBarContent: View {
     // The measurements of Apple's bar on iOS 27.
     private static let inset: CGFloat = 4
     private static let discSize = CGSize(width: 94, height: 54)
+    /// How much larger the disc is under a finger.
+    private static let liftedScale: CGFloat = 1.12
 
     /// The middle of the first option.
     static let firstCentre = inset + discSize.width / 2
@@ -175,10 +193,7 @@ private struct NavigationBarContent: View {
                         .overlay { discShape.position(centre).blendMode(.destinationOut) }
                         .compositingGroup()
                 }
-            // The part of the options under the disc has the accent colour, so the colour moves with it.
-            options
-                .foregroundStyle(Color.habitiAccent)
-                .mask { discShape.position(centre) }
+            if !isLifted { accentOptions(at: centre) }
         }
         .frame(width: width, height: NavigationBar.height)
         .glassEffect(.regular, in: .capsule)
@@ -187,16 +202,27 @@ private struct NavigationBarContent: View {
                 Color.clear
                     .frame(width: Self.discSize.width, height: Self.discSize.height)
                     .glassEffect(.clear, in: .capsule)
-                    .scaleEffect(1.12)
+                    .scaleEffect(Self.liftedScale)
                     .position(centre)
                     .transition(.opacity)
+                // Over the clear glass, because glass blurs and bends what lies under it.
+                accentOptions(at: centre)
             }
         }
         .accessibilityHidden(true)
     }
 
     private var discShape: some View {
-        Capsule().frame(width: Self.discSize.width, height: Self.discSize.height)
+        Capsule()
+            .frame(width: Self.discSize.width, height: Self.discSize.height)
+            .scaleEffect(isLifted ? Self.liftedScale : 1)
+    }
+
+    /// The part of the options at the disc has the accent colour, so the colour moves with it.
+    private func accentOptions(at centre: CGPoint) -> some View {
+        options
+            .foregroundStyle(Color.habitiAccent)
+            .mask { discShape.position(centre) }
     }
 
     private var options: some View {
@@ -217,7 +243,7 @@ private struct NavigationBarContent: View {
 }
 
 /// Draws its content for every step of an animated number.
-private struct AnimatedValue<Content: View>: View, @MainActor Animatable {
+struct AnimatedValue<Content: View>: View, @MainActor Animatable {
     var value: CGFloat
     @ViewBuilder let content: (CGFloat) -> Content
 

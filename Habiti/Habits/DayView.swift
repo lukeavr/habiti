@@ -36,7 +36,6 @@ struct DayView: View {
     @State private var isSettled = false
     /// Whether any part of today is on the screen (DV-07).
     @State private var todayVisible = true
-    @State private var expandedQuiet: [LocalDay: Set<Int>] = [:]
     @State private var logTarget: LogTarget?
     @State private var deleteTarget: Habit?
     /// Where each loaded day starts, to find the day just below the top bar (DV-01).
@@ -151,10 +150,6 @@ struct DayView: View {
                                 plan: plan,
                                 habits: byID,
                                 histories: histories,
-                                expanded: Binding(
-                                    get: { expandedQuiet[day] ?? [] },
-                                    set: { expandedQuiet[day] = $0 }
-                                ),
                                 logTarget: $logTarget,
                                 delete: { deleteTarget = $0 },
                                 nowMoved: { dayStarts.now = $0 }
@@ -351,8 +346,12 @@ struct DayView: View {
         while ContinuousClock.now < end {
             try? await Task.sleep(for: .milliseconds(33))
             guard !Task.isCancelled, !dayStarts.isMoved else { return }
-            if let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) >= 1 {
+            guard let start = dayStarts.reported[day] else { continue }
+            if abs(start - dayStarts.visibleTop) >= 1 {
                 proxy.scrollTo(day, anchor: .top)
+                land(on: day)
+            } else if shell.dayInView != day {
+                // The day is in place, but one above it reported a place it only had for a moment.
                 land(on: day)
             }
         }
@@ -536,7 +535,6 @@ struct DaySection: View {
     let plan: DayPlan
     let habits: [UUID: Habit]
     let histories: [UUID: HabitHistory]
-    @Binding var expanded: Set<Int>
     @Binding var logTarget: LogTarget?
     let delete: (Habit) -> Void
     let nowMoved: (CGFloat) -> Void
@@ -550,8 +548,7 @@ struct DaySection: View {
         let items = TimelineLayout.layout(
             times: plan.timed.map(\.time),
             dayStart: settings.dayStart(of: day),
-            now: now,
-            expanded: expanded
+            now: now
         )
         VStack(alignment: .leading, spacing: 8) {
             if now != nil && !items.contains(where: Self.holdsNow) {
@@ -604,7 +601,7 @@ struct DaySection: View {
     private static func holdsNow(_ item: TimelineItem) -> Bool {
         switch item {
         case .now: return true
-        case .quiet(_, _, let containsNow): return containsNow
+        case .quiet(_, let containsNow): return containsNow
         default: return false
         }
     }
@@ -675,13 +672,11 @@ struct DaySection: View {
         case .gap(let minutes):
             // The timeline grows with the gap, so rows never overlap or shrink (DV-03, FD5).
             Color.clear.frame(height: min(max(CGFloat(minutes) * 0.4, 8), 60))
-        case .quiet(let key, let hours, let containsNow):
-            quietHours(key: key, hours: hours, isOpen: false, now: containsNow ? now : nil)
+        case .quiet(let hours, let containsNow):
+            quietHours(hours, now: containsNow ? now : nil)
                 .background {
                     if containsNow { nowAnchor }
                 }
-        case .openQuiet(let key, let hours):
-            quietHours(key: key, hours: hours, isOpen: true, now: nil)
         case .now(let time):
             NowLine(time: time)
                 .padding(.vertical, 6)
@@ -689,31 +684,24 @@ struct DaySection: View {
         }
     }
 
-    /// "3 quiet hours" with its dotted lines (DV-11). A tap opens the stretch, and another closes it.
-    private func quietHours(key: Int, hours: Int, isOpen: Bool, now: WallClockTime?) -> some View {
-        Button {
-            withAnimation(.snappy) {
-                if isOpen { _ = expanded.remove(key) } else { _ = expanded.insert(key) }
+    /// "3 quiet hours" with its dotted lines (DV-11). A tap on it does nothing.
+    private func quietHours(_ hours: Int, now: WallClockTime?) -> some View {
+        HStack(spacing: 8) {
+            if !typeSize.isAccessibilitySize { Color.clear.frame(width: 56, height: 1) }
+            VStack(alignment: .leading, spacing: 6) {
+                DottedLine()
+                if let now { NowLine(time: now) }
+                Text("\(hours) quiet hours")
+                    .font(.caption)
+                    .foregroundStyle(Color.habitiOnWallpaper)
+                    .wallpaperShade()
+                DottedLine()
             }
-        } label: {
-            HStack(spacing: 8) {
-                if !typeSize.isAccessibilitySize { Color.clear.frame(width: 56, height: 1) }
-                VStack(alignment: .leading, spacing: 6) {
-                    DottedLine()
-                    if let now { NowLine(time: now) }
-                    Text("\(hours) quiet hours")
-                        .font(.caption)
-                        .foregroundStyle(Color.habitiOnWallpaper)
-                        .wallpaperShade()
-                    if !isOpen { DottedLine() }
-                }
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(hours) quiet hours"))
-        .accessibilityHint(isOpen ? Text("Hides these hours again.") : Text("Shows these hours in full."))
+        .accessibilityAddTraits(.isStaticText)
     }
 
     /// Where Day view scrolls to for "now" (DV-07).

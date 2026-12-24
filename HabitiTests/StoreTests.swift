@@ -306,12 +306,12 @@ struct StoreTests {
         let appearance = Appearance(defaults: UserDefaults(suiteName: "habiti.tests.\(UUID().uuidString)")!, directory: folder, changesIcon: false)
         appearance.useWallpaper(true)
         try await appearance.setBackground(SampleWallpaper.data())
-        #expect(appearance.image != nil && appearance.frosted != nil && appearance.clear != nil)
+        #expect(appearance.image != nil && appearance.frosted != nil && appearance.clear != nil && appearance.middle != nil)
         // BG-09: each level of frosting is a picture of its own.
         for dark in [false, true] {
-            let levels = [FrostDepth.habits, .main, .page].map { appearance.wallpaper($0, dark: dark) }
+            let levels = [FrostDepth.habits, .celebration, .main, .page].map { appearance.wallpaper($0, dark: dark) }
             #expect(levels.allSatisfy { $0 != nil })
-            #expect(Set(levels.map { $0.map(ObjectIdentifier.init) }).count == 3)
+            #expect(Set(levels.map { $0.map(ObjectIdentifier.init) }).count == 4)
         }
         #expect(!appearance.usesWhiteText(.light))
         appearance.chooseMatchBackground()

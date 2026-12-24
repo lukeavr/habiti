@@ -132,17 +132,24 @@ struct GlassRipple: View {
 }
 
 /// The milestone celebration (spec 4.16, Figure 6): the accent colour rises up the screen, the
-/// digits roll to the new number, then the message and a glass Continue button appear. It never
-/// dismisses itself, but a tap anywhere closes it (MIL-02).
+/// digits roll to the new number, then the habit's name, a message, the next milestone and a glass Continue
+/// button appear. It never dismisses itself, but a tap anywhere closes it (MIL-02).
 struct MilestoneCelebrationView: View {
     let celebration: Celebration
     let dismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppSettings.self) private var settings
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .largeTitle) private var unitSize: CGFloat = 40
     @State private var rise: CGFloat = 0.12
     @State private var number: Int
     @State private var showMessage = false
+    /// Whether the colour or the wallpaper has risen all the way.
+    @State private var isFull = false
+    /// One of the messages, picked when the celebration opens (MIL-08).
+    @State private var cheer = Wording.milestoneCheers.randomElement() ?? ""
 
     init(celebration: Celebration, dismiss: @escaping () -> Void) {
         self.celebration = celebration
@@ -153,55 +160,60 @@ struct MilestoneCelebrationView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                Color(.systemBackground)
-                Wave(level: rise)
-                    .fill(LinearGradient(
-                        colors: [Color.habitiAccent.opacity(0.65), Color.habitiAccent],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                VStack(spacing: 6) {
-                    Spacer()
-                    Text("\(number)")
-                        .font(.system(size: 108, weight: .heavy, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText(value: Double(number)))
-                        .foregroundStyle(showMessage ? Color.white : Color.primary)
-                    Text(Wording.streakUnitWord(celebration.value, unit: celebration.unit))
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(showMessage ? Color.white : Color.primary)
-                    if showMessage {
-                        VStack(spacing: 6) {
-                            Text(message)
-                                .font(.title2.weight(.bold))
-                                .multilineTextAlignment(.center)
-                            Text(celebration.isBest ? "Perfect streak · best ever" : "Perfect streak")
-                                .font(.subheadline)
-                                .opacity(0.85)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.top, 8)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                // Once the screen is full, only one thing is left to draw.
+                if isFull { effect } else { CelebrationBackground(level: .habits) }
+                effect.clipShape(Wave(level: rise))
+                if isFrosted {
+                    WaveEdge(level: rise).stroke(.white.opacity(0.45), lineWidth: 1)
+                }
+                // Everything has its place from the start, so the number doesn't move when the rest appears.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if celebration.whileAway {
+                        Text("While you were away")
+                            .font(.headline)
+                            .foregroundStyle(textColour)
+                            .opacity(showMessage ? 1 : 0)
                     }
-                    Spacer()
-                    if showMessage {
-                        Button {
-                            dismiss()
-                        } label: {
+                    title
+                    VStack(spacing: 6) {
+                        Text(cheer)
+                            .font(.title3.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("celebration.cheer")
+                        Text(celebration.isBest ? "Perfect streak · best ever" : "Perfect streak")
+                            .font(.subheadline)
+                            .opacity(0.85)
+                    }
+                    .padding(.top, 24)
+                    .modifier(MilestoneDetail(isShown: showMessage))
+                    .foregroundStyle(textColour)
+                    Spacer(minLength: 16)
+                    VStack(spacing: 16) {
+                        if let next = Milestones.next(after: celebration.value) {
+                            NextMilestoneBox(text: Wording.streak(next, unit: celebration.unit), isFrosted: isFrosted)
+                        }
+                        Button(action: dismiss) {
                             Text("Continue").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
                         .controlSize(.large)
-                        .foregroundStyle(.white)
                         .padding(.horizontal, 32)
-                        .padding(.bottom, max(geometry.safeAreaInsets.bottom, 24))
-                        .transition(.opacity)
                         .accessibilityIdentifier("celebration.continue")
                     }
+                    .foregroundStyle(textColour)
+                    .opacity(showMessage ? 1 : 0)
+                    .padding(.bottom, max(geometry.safeAreaInsets.bottom, 24))
                 }
+                .padding(.top, geometry.safeAreaInsets.top)
                 .padding(.horizontal, 24)
             }
+            // Nothing may stick out: above the top edge it would stay on the screen while this slides away.
+            .clipped()
             .ignoresSafeArea()
         }
+        // At the largest text sizes not everything would fit on the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .contentShape(Rectangle())
         .onTapGesture { dismiss() }
         .accessibilityElement(children: .contain)
@@ -210,9 +222,61 @@ struct MilestoneCelebrationView: View {
         .task { await run() }
     }
 
-    private var message: String {
-        let text = Wording.milestone(celebration.value, unit: celebration.unit, habit: celebration.habitName)
-        return celebration.whileAway ? String(localized: "While you were away: \(text)") : text
+    /// With a wallpaper, that is what rises, frosted (BG-12).
+    private var isFrosted: Bool { appearance.showsWallpaper }
+
+    /// What rises up the screen: the accent colour, or the frosted wallpaper.
+    @ViewBuilder
+    private var effect: some View {
+        if isFrosted {
+            CelebrationBackground(level: .celebration)
+        } else {
+            LinearGradient(
+                colors: [Color.habitiAccent.opacity(0.65), Color.habitiAccent],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .background(Color(.systemBackground))
+        }
+    }
+
+    /// The colour of the text on the effect.
+    private var textColour: Color { isFrosted ? .primary : .white }
+
+    private var countColour: Color {
+        if isFrosted {
+            // Until then the count is on the wallpaper of Habits, with the colour of text there (BG-10).
+            return showMessage ? .primary : appearance.usesWhiteText(colorScheme) ? .white : .black
+        }
+        return showMessage ? .white : .primary
+    }
+
+    /// "200", "days" and "of Meditate!", each on its own line (MIL-01).
+    private var title: some View {
+        VStack(spacing: 0) {
+            Text(verbatim: "\(number)")
+                .font(.system(size: 108, weight: .heavy, design: .rounded).monospacedDigit())
+                .contentTransition(.numericText(value: Double(number)))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(Wording.streakUnitWord(celebration.value, unit: celebration.unit))
+                .font(.system(size: unitSize, weight: .heavy, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(Wording.milestoneHabit(celebration.habitName))
+                .font(.title.weight(.bold))
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 4)
+                .modifier(MilestoneDetail(isShown: showMessage))
+        }
+        .foregroundStyle(countColour)
+        // VoiceOver reads the three lines as one: "200 days of Meditate!"
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: Wording.streak(celebration.value, unit: celebration.unit) + " " + Wording.milestoneHabit(celebration.habitName)))
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("celebration.title")
     }
 
     private func run() async {
@@ -224,6 +288,7 @@ struct MilestoneCelebrationView: View {
             // MIL-03: a fade with the final number; haptics and sound still play.
             number = celebration.value
             rise = 1.1
+            isFull = true
             withAnimation(.easeOut(duration: 0.3)) { showMessage = true }
             return
         }
@@ -232,9 +297,51 @@ struct MilestoneCelebrationView: View {
         // 0.5 s: the digits roll.
         try? await Task.sleep(for: .milliseconds(500))
         withAnimation(.snappy(duration: 0.25)) { number = celebration.value }
+        // The colour of the count has to wait until they have: a change while they roll makes iOS draw them
+        // twice, with the blur cut off in a straight line (B14).
         // 0.9 s: the new number lands; the message and Continue appear.
         try? await Task.sleep(for: .milliseconds(400))
+        isFull = true
         withAnimation(.easeOut(duration: 0.3)) { showMessage = true }
+    }
+}
+
+/// Fades a line of the milestone celebration in, and moves it up a little.
+private struct MilestoneDetail: ViewModifier {
+    let isShown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isShown ? 1 : 0)
+            .offset(y: isShown || reduceMotion ? 0 : 16)
+    }
+}
+
+/// The box above Continue that names the milestone after this one (MIL-09).
+private struct NextMilestoneBox: View {
+    /// "300 days".
+    let text: String
+    let isFrosted: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "trophy.fill")
+                .font(.title2)
+                .foregroundStyle(isFrosted ? Color.habitiAccent : .white)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Next milestone")
+                    .font(.subheadline.weight(.semibold))
+                Text(text)
+                    .font(.headline.weight(.bold))
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(isFrosted ? Color.habitiCard : .white.opacity(0.2), in: .rect(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("celebration.next")
     }
 }
 
@@ -281,7 +388,7 @@ struct PerfectDayCelebrationView: View {
                     .multilineTextAlignment(.center)
                 Text(Wording.habitsDone(habits))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.habitiSecondary)
             }
             .padding(.top, 76)
             .opacity(showMessage ? 1 : 0)
@@ -299,7 +406,9 @@ struct PerfectDayCelebrationView: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
+        .background { CelebrationBackground(level: .celebration).ignoresSafeArea() }
+        // The dots fly further than the edges, and would show while this slides away.
+        .mask { Rectangle().ignoresSafeArea() }
         .contentShape(Rectangle())
         .onTapGesture { dismiss() }
         .accessibilityElement(children: .contain)
@@ -389,6 +498,22 @@ private struct PerfectDayBurst: View {
     }
 }
 
+/// The background of a celebration: the wallpaper with the frosting of one level, or plain.
+private struct CelebrationBackground: View {
+    let level: FrostDepth
+    @Environment(Appearance.self) private var appearance
+
+    var body: some View {
+        // As an overlay, so that the size of the picture changes nothing around it.
+        Color(.systemBackground)
+            .overlay {
+                if appearance.showsWallpaper { WallpaperPicture(level: level) }
+            }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
 /// The rising colour, with a gentle curve on top.
 private struct Wave: Shape {
     var level: CGFloat
@@ -400,12 +525,33 @@ private struct Wave: Shape {
 
     func path(in rect: CGRect) -> Path {
         let top = rect.maxY - rect.height * level
+        // It stops at the edges of the screen, however high it goes.
+        guard top + 20 > rect.minY else { return Path(rect) }
         var path = Path()
         path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.minX, y: top + 20))
         path.addQuadCurve(to: CGPoint(x: rect.maxX, y: top + 20), control: CGPoint(x: rect.midX, y: top - 20))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         path.closeSubpath()
+        return path
+    }
+}
+
+/// The curve on top of the wave, which shows where the frosted wallpaper ends.
+private struct WaveEdge: Shape {
+    var level: CGFloat
+
+    var animatableData: CGFloat {
+        get { level }
+        set { level = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let top = rect.maxY - rect.height * level
+        guard top + 20 > rect.minY else { return Path() }
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: top + 20))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: top + 20), control: CGPoint(x: rect.midX, y: top - 20))
         return path
     }
 }

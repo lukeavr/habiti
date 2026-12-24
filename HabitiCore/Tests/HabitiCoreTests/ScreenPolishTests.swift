@@ -190,6 +190,11 @@ struct ClearFrostTests {
         }
     }
 
+    @Test("The blur behind the celebrations is between Habits and Statistics", arguments: FrostLevel.allCases)
+    func middle(level: FrostLevel) {
+        #expect(level.clearBlurShare < level.middleBlurShare && level.middleBlurShare < level.blurShare)
+    }
+
     @Test("Details that were saved before the clear frosting existed can still be read")
     func readsOldDetails() throws {
         let plan = FrostPlan(pixels: image(Self.night, Self.sea), width: 64, level: .standard)

@@ -268,6 +268,12 @@ extension FrostLevel {
     }
 }
 
+extension FrostLevel {
+    /// The blur behind the celebrations (BG-12). It is the same step from Habits as it is to Statistics. With
+    /// the tint of Statistics, it looks like the glass of the Log sheet over Habits.
+    public var middleBlurShare: Double { (clearBlurShare * blurShare).squareRoot() }
+}
+
 /// The clear frosting behind Habits (BG-09) and how text stays readable on it (BG-10).
 ///
 /// The image is hardly blurred, so its light and dark parts stay. The frosting isn't made stronger for the

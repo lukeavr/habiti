@@ -86,7 +86,7 @@ public struct WidgetSnapshot: Sendable, Equatable, Codable {
         /// How far the streak is towards the next milestone, from 0 to 1. After the last milestone it is
         /// full.
         public var towardsMilestone: Double {
-            guard let next = Milestones.values.first(where: { $0 > perfect }) else { return 1 }
+            guard let next = Milestones.next(after: perfect) else { return 1 }
             return Double(perfect) / Double(next)
         }
     }

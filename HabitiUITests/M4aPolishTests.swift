@@ -128,6 +128,36 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertTrue(shown.contains { $0.contains("Match background") }, shown.joined(separator: " | "))
     }
 
+    /// LCH-01, M4-91: the welcome is frosted like Statistics, over a dark and a light wallpaper and without one, and
+    /// Day view is there once it has gone.
+    @MainActor
+    func testWelcome() throws {
+        for (name, background) in [("dark wallpaper", ["-darkWallpaper"]), ("light wallpaper", ["-sampleWallpaper"]), ("plain", [])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uiTesting", "-longHistory", "-longWelcome"] + background
+            app.launch()
+            XCTAssertTrue(element(app, "greeting").waitForExistence(timeout: 20), name)
+            sleep(2)
+            screenshot(app, "160 Welcome, \(name)")
+            XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20), name)
+            XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 20), name)
+            screenshot(app, "161 After the welcome, \(name)")
+        }
+    }
+
+    /// NAV-16: the bar as it is under a finger, next to the bar at rest.
+    @MainActor
+    func testHeldBar() throws {
+        let bars: [(name: String, held: [String])] = [("at rest", []), ("held", ["-heldBar"])]
+        for (name, held) in bars {
+            let app = launch(["-demoData"] + held)
+            screenshot(app, "170 Bar \(name), Habits")
+            element(app, "tab.statistics").tap()
+            sleep(2)
+            screenshot(app, "171 Bar \(name), Statistics")
+        }
+    }
+
     /// PRF-06: the last habit of the day brings the perfect day celebration, after the streak milestone that
     /// the same tap reaches.
     @MainActor
@@ -136,6 +166,11 @@ final class M4aPolishTests: XCTestCase {
         element(app, "row.Milestone test").tap()
         let next = app.buttons["celebration.continue"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        // MIL-01, MIL-08, MIL-09: the count with the habit's name, a message and the next milestone.
+        XCTAssertEqual(element(app, "celebration.title").label, "7 days of Milestone test!")
+        XCTAssertFalse(element(app, "celebration.cheer").label.isEmpty)
+        XCTAssertTrue(element(app, "celebration.next").label.contains("30 days"), element(app, "celebration.next").label)
+        sleep(1)
         screenshot(app, "140 Streak milestone")
         next.tap()
         XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
@@ -151,6 +186,32 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         next.tap()
         XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    /// BG-12: with a wallpaper, both celebrations have about the frosting of the Log sheet. The Test workflow
+    /// can film this test, to see them open and slide away.
+    @MainActor
+    func testFrostedCelebrations() throws {
+        for (name, background) in [("dark wallpaper", "-darkWallpaper"), ("light wallpaper", "-sampleWallpaper")] {
+            var app = launch(["-demoData", background])
+            element(app, "row.Read").tap()
+            XCTAssertTrue(element(app, "log.save").waitForExistence(timeout: 5))
+            sleep(1)
+            screenshot(app, "150 Log sheet, " + name)
+
+            app = launch(["-milestoneHabit", background])
+            element(app, "row.Milestone test").tap()
+            let next = app.buttons["celebration.continue"].firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 10))
+            sleep(1)
+            screenshot(app, "151 Streak milestone, " + name)
+            next.tap()
+            XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
+            sleep(1)
+            screenshot(app, "152 Perfect day, " + name)
+            app.buttons["celebration.continue"].firstMatch.tap()
+            XCTAssertTrue(element(app, "celebration").waitForNonExistence(timeout: 5))
+        }
     }
 
     /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.

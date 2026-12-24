@@ -769,7 +769,7 @@ final class HabitStore {
     }
 
     /// Finds milestones reached outside the app, such as from a notification's Done button, and
-    /// queues them to be celebrated once: "While you were away: 30 days of Meditate." (MIL-05).
+    /// queues them to be celebrated once, with "While you were away" above the count (MIL-05).
     ///
     /// - Parameter silently: Records them without celebrating, for history that existed before
     ///   milestones were tracked (the first M2 launch) and for test data.
