@@ -39,9 +39,9 @@ final class M4aPolishTests: XCTestCase {
 
     /// A slow drag that stops before the finger lifts, so the list or the screens don't carry on.
     @MainActor
-    private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector, hold: TimeInterval = 0.3) {
+    private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector, hold: TimeInterval = 0.3, speed: CGFloat = 400) {
         app.coordinate(withNormalizedOffset: start)
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: end), withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: hold)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: end), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
     }
 
     /// DV-01, M4-19: "Wed, 23 Dec" on the screen, and the full date for VoiceOver.
@@ -86,13 +86,14 @@ final class M4aPolishTests: XCTestCase {
         let app = launch(["-longHistory", "-countHaptics"])
         let label = element(app, "hapticCount")
         func count() -> [Int] { label.label.split(separator: " ").compactMap { Int($0) } }
-        func pull(from start: CGFloat, to end: CGFloat) {
-            drag(app, from: CGVector(dx: 0.95, dy: start), to: CGVector(dx: 0.95, dy: end), hold: 0.6)
+        func pull(from start: CGFloat, to end: CGFloat, speed: CGFloat = 400) {
+            drag(app, from: CGVector(dx: 0.95, dy: start), to: CGVector(dx: 0.95, dy: end), hold: 0.6, speed: speed)
             sleep(2)
         }
         _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
         XCTAssertEqual(count(), [0, 0], "Opening is silent")
-        pull(from: 0.5, to: 0.55)
+        // Slowly: a busy simulator can miss the hold at the end, and a quicker drag then glides past the line.
+        pull(from: 0.5, to: 0.55, speed: 60)
         let tapped = count()
         screenshot(app, "150 Back on the Today line")
         XCTAssertEqual(tapped.last, 1, "Back on the Today line, then \(count())")
