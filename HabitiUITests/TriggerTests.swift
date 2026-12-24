@@ -109,6 +109,22 @@ final class TriggerTests: XCTestCase {
         return try XCTUnwrap(all.allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY < app.frame.height - 110 })
     }
 
+    /// TEMPORARY.
+    @MainActor
+    func testPaneTrials() throws {
+        for number in 0...9 {
+            let app = launch(["-demoData", "-paneTrial", "\(number)"])
+            sleep(1)
+            let quiet = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).allElementsBoundByIndex.map(\.isHittable)
+            let row = element(app, "row.Walk").isHittable
+            element(app, "tab.statistics").tap()
+            sleep(1)
+            let edit = element(app, "statistics.edit")
+            print("TRIAL \(number) row \(row) quiet \(quiet.filter { $0 }.count)/\(quiet.count) edit \(edit.exists ? "\(edit.isHittable)" : "-")")
+            if number == 0 { print(app.debugDescription) }
+        }
+    }
+
     /// M4-62: swipes that start on something that can be tapped, let go early and all the way.
     @MainActor
     func testSwipesOpenNothing() throws {

@@ -271,8 +271,10 @@ struct ScreenPager: View {
     var body: some View {
         ZStack {
             ScreenPane(tab: .habits, motion: motion, frame: frame, isSelected: selection == .habits) { HabitsScreen() }
+            if PaneTrial.number != 5 {
             ScreenPane(tab: .statistics, motion: motion, frame: frame, isSelected: selection == .statistics) { StatisticsScreen() }
             ScreenPane(tab: .settings, motion: motion, frame: frame, isSelected: selection == .settings) { SettingsScreen() }
+            }
         }
     }
 }
@@ -328,22 +330,22 @@ private struct ScreenPane<Content: View>: View {
             .padding(.top, frame.contentTop)
             .offset(x: pull)
             .background(alignment: .topLeading) {
-                ScreenBacking(tab: tab, openPage: openPage)
+                if PaneTrial.number != 1 { ScreenBacking(tab: tab, openPage: openPage)
                     .frame(width: frame.window.width, height: frame.window.height)
                     // The wallpaper stays still while the screen slides over it (BG-08).
                     .offset(x: -frame.insets.leading - x, y: -frame.insets.top)
-                    .accessibilityHidden(true)
+                    .accessibilityHidden(true) }
             }
-            .clipShape(shape)
+            .modifier(PaneTrial.Clip(shape: shape))
             .background {
-                if tab != .habits {
+                if tab != .habits && PaneTrial.number != 4 {
                     EdgeShadow(frame: frame)
                         .opacity(edge)
                         .accessibilityHidden(true)
                 }
             }
             .overlay {
-                if tab != .habits {
+                if tab != .habits && PaneTrial.number != 4 {
                     EdgeLine(shape: shape)
                         .opacity(edge)
                 }
@@ -359,6 +361,23 @@ private struct ScreenPane<Content: View>: View {
         var frame = frame
         frame.cornerRadius = 0
         return frame
+    }
+}
+
+/// TEMPORARY: finds what hides the screens from accessibility hit tests.
+enum PaneTrial {
+    nonisolated static let number = UserDefaults.standard.integer(forKey: "paneTrial")
+    fileprivate struct Clip: ViewModifier {
+        let shape: WindowShape
+        func body(content: Content) -> some View {
+            switch PaneTrial.number {
+            case 2: content
+            case 3: content.clipShape(shape).contentShape(.accessibility, Rectangle())
+            case 8: content.clipped()
+            case 9: content.mask { shape }
+            default: content.clipShape(shape)
+            }
+        }
     }
 }
 
