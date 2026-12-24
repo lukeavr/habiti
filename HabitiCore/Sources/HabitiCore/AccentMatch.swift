@@ -391,9 +391,10 @@ public struct FrostPlan: Sendable, Hashable, Codable {
         darkTint = Self.tint(.black, over: lightest, text: .white, from: level.baseTint)
         lightCard = RGBColor.white.over(RGBColor.white.over(darkest, opacity: lightTint), opacity: Self.cardOpacity)
         darkCard = Self.darkCardColor.over(RGBColor.black.over(lightest, opacity: darkTint), opacity: Self.cardOpacity)
+        // Never more than Statistics, which the steps of the search could go past by a hair.
         middle = MiddleFrost(
-            lightTint: Self.tint(.white, over: darkest, text: .black, from: level.middleTint),
-            darkTint: Self.tint(.black, over: lightest, text: .white, from: level.middleTint)
+            lightTint: min(Self.tint(.white, over: darkest, text: .black, from: level.middleTint), lightTint),
+            darkTint: min(Self.tint(.black, over: lightest, text: .white, from: level.middleTint), darkTint)
         )
         clear = nil
         clear = ClearFrost(pixels: pixels, width: width, level: level, plan: self)
