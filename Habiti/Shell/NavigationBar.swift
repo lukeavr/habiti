@@ -20,6 +20,9 @@ struct NavigationBar: View {
     @State private var disc: CGFloat = 1
     /// True while a finger moves the disc.
     @State private var isDragging = false
+    /// How much larger the bar is while a finger holds the disc (NAV-16). On Habits this leaves a little of
+    /// the 8 points between the bar and the + button.
+    private static let heldScale: CGFloat = 1.04
     /// The option under a finger that hasn't moved.
     @State private var pressed: AppTab?
 
@@ -28,13 +31,17 @@ struct NavigationBar: View {
         // every frame on its own, so that neither changes the pace of the other.
         AnimatedValue(value: width) { width in
             AnimatedValue(value: disc) { disc in
-                NavigationBarContent(width: width, disc: disc, isLifted: isDragging || pressed != nil)
+                NavigationBarContent(width: width, disc: disc, isLifted: isHeld)
                     .transaction { $0.animation = nil }
             }
         }
         // This frame can be narrower than what is drawn while the width animates. The extra goes to the right,
         // so the left edge never moves (NAV-11).
         .frame(width: width, height: Self.height, alignment: .leading)
+        // Its own animation, so that the width and the disc keep theirs.
+        .animation(.spring(duration: 0.3, bounce: 0.2)) { bar in
+            bar.scaleEffect(isHeld && !reduceMotion ? Self.heldScale : 1)
+        }
         .overlay { options }
         // A finger that moves takes the disc along. That cancels the tap on the option it started on.
         .coordinateSpace(.named(Self.space))
@@ -44,6 +51,15 @@ struct NavigationBar: View {
             let place = CGFloat(AppTab.screens.firstIndex(of: new) ?? 1)
             if old == new { disc = place } else { withAnimation(discAnimation) { disc = place } }
         }
+    }
+
+    /// Whether a finger holds or moves the disc.
+    private var isHeld: Bool {
+        #if DEBUG
+        // For a screenshot of the bar as it is under a finger.
+        if ProcessInfo.processInfo.arguments.contains("-heldBar") { return true }
+        #endif
+        return isDragging || pressed != nil
     }
 
     private var discAnimation: Animation {

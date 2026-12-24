@@ -145,6 +145,18 @@ final class M4aPolishTests: XCTestCase {
         }
     }
 
+    /// NAV-16: the bar as it is under a finger, next to the bar at rest.
+    @MainActor
+    func testHeldBar() throws {
+        for (name, held) in [("at rest", []), ("held", ["-heldBar"])] {
+            let app = launch(["-demoData"] + held)
+            screenshot(app, "170 Bar \(name), Habits")
+            element(app, "tab.statistics").tap()
+            sleep(2)
+            screenshot(app, "171 Bar \(name), Statistics")
+        }
+    }
+
     /// PRF-06: the last habit of the day brings the perfect day celebration, after the streak milestone that
     /// the same tap reaches.
     @MainActor
