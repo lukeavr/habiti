@@ -148,7 +148,8 @@ final class M4aPolishTests: XCTestCase {
     /// NAV-16: the bar as it is under a finger, next to the bar at rest.
     @MainActor
     func testHeldBar() throws {
-        for (name, held) in [("at rest", []), ("held", ["-heldBar"])] {
+        let bars: [(name: String, held: [String])] = [("at rest", []), ("held", ["-heldBar"])]
+        for (name, held) in bars {
             let app = launch(["-demoData"] + held)
             screenshot(app, "170 Bar \(name), Habits")
             element(app, "tab.statistics").tap()

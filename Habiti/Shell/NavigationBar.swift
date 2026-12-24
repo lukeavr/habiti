@@ -168,6 +168,8 @@ private struct NavigationBarContent: View {
     // The measurements of Apple's bar on iOS 27.
     private static let inset: CGFloat = 4
     private static let discSize = CGSize(width: 94, height: 54)
+    /// How much larger the disc is under a finger.
+    private static let liftedScale: CGFloat = 1.12
 
     /// The middle of the first option.
     static let firstCentre = inset + discSize.width / 2
@@ -191,10 +193,7 @@ private struct NavigationBarContent: View {
                         .overlay { discShape.position(centre).blendMode(.destinationOut) }
                         .compositingGroup()
                 }
-            // The part of the options under the disc has the accent colour, so the colour moves with it.
-            options
-                .foregroundStyle(Color.habitiAccent)
-                .mask { discShape.position(centre) }
+            if !isLifted { accentOptions(at: centre) }
         }
         .frame(width: width, height: NavigationBar.height)
         .glassEffect(.regular, in: .capsule)
@@ -203,16 +202,27 @@ private struct NavigationBarContent: View {
                 Color.clear
                     .frame(width: Self.discSize.width, height: Self.discSize.height)
                     .glassEffect(.clear, in: .capsule)
-                    .scaleEffect(1.12)
+                    .scaleEffect(Self.liftedScale)
                     .position(centre)
                     .transition(.opacity)
+                // Over the clear glass, because glass blurs and bends what lies under it.
+                accentOptions(at: centre)
             }
         }
         .accessibilityHidden(true)
     }
 
     private var discShape: some View {
-        Capsule().frame(width: Self.discSize.width, height: Self.discSize.height)
+        Capsule()
+            .frame(width: Self.discSize.width, height: Self.discSize.height)
+            .scaleEffect(isLifted ? Self.liftedScale : 1)
+    }
+
+    /// The part of the options at the disc has the accent colour, so the colour moves with it.
+    private func accentOptions(at centre: CGPoint) -> some View {
+        options
+            .foregroundStyle(Color.habitiAccent)
+            .mask { discShape.position(centre) }
     }
 
     private var options: some View {
