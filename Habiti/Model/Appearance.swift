@@ -131,7 +131,7 @@ final class Appearance {
             }
         }
         // An image saved by an earlier version has no copy yet for Habits (BG-09) or the celebrations (BG-12).
-        if usesWallpaper, image != nil, clear == nil || details?.plan.clear == nil || middle == nil || details?.plan.middle == nil {
+        if usesWallpaper, image != nil, clear == nil || details?.plan.clear == nil || middle == nil {
             Task { try? await setFrost(frost) }
         }
     }
@@ -313,8 +313,6 @@ final class Appearance {
         var tints: [Double]
         if level == .habits, clear != nil, let habits = plan?.clear {
             tints = [dark ? habits.darkTint : habits.lightTint]
-        } else if level == .celebration, middle != nil, let middle = plan?.middle {
-            tints = [dark ? middle.darkTint : middle.lightTint]
         } else {
             tints = [(dark ? plan?.darkTint : plan?.lightTint) ?? 0.4]
         }

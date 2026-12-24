@@ -269,18 +269,9 @@ extension FrostLevel {
 }
 
 extension FrostLevel {
-    /// The least tint behind the celebrations, halfway between Habits and Statistics (BG-12).
-    var middleTint: Double { (clearTint + baseTint) / 2 }
-
-    /// The blur behind the celebrations. It is the same step from Habits as it is to Statistics.
+    /// The blur behind the celebrations (BG-12). It is the same step from Habits as it is to Statistics. With
+    /// the tint of Statistics, it looks like the glass of the Log sheet over Habits.
     public var middleBlurShare: Double { (clearBlurShare * blurShare).squareRoot() }
-}
-
-/// The tint of the frosting behind the celebrations (BG-12), strong enough for the text on it.
-public struct MiddleFrost: Sendable, Hashable, Codable {
-    /// White over the image in Light mode, black in Dark mode.
-    public var lightTint: Double
-    public var darkTint: Double
 }
 
 /// The clear frosting behind Habits (BG-09) and how text stays readable on it (BG-10).
@@ -369,8 +360,6 @@ public struct FrostPlan: Sendable, Hashable, Codable {
     public var darkCard: RGBColor
     /// The clearer frosting behind Habits. Nil for an image that was saved before it existed.
     public var clear: ClearFrost?
-    /// The frosting behind the celebrations. Nil for an image that was saved before it existed.
-    public var middle: MiddleFrost?
 
     /// The least contrast for text over the frosted image. Secondary text is drawn at three quarters
     /// strength over it, instead of iOS's paler grey, and has to reach this too.
@@ -391,11 +380,6 @@ public struct FrostPlan: Sendable, Hashable, Codable {
         darkTint = Self.tint(.black, over: lightest, text: .white, from: level.baseTint)
         lightCard = RGBColor.white.over(RGBColor.white.over(darkest, opacity: lightTint), opacity: Self.cardOpacity)
         darkCard = Self.darkCardColor.over(RGBColor.black.over(lightest, opacity: darkTint), opacity: Self.cardOpacity)
-        // Never more than Statistics, which the steps of the search could go past by a hair.
-        middle = MiddleFrost(
-            lightTint: min(Self.tint(.white, over: darkest, text: .black, from: level.middleTint), lightTint),
-            darkTint: min(Self.tint(.black, over: lightest, text: .white, from: level.middleTint), darkTint)
-        )
         clear = nil
         clear = ClearFrost(pixels: pixels, width: width, level: level, plan: self)
     }

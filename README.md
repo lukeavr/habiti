@@ -3,7 +3,7 @@
 Habiti: a simple, elegant habit tracker for iOS and iPadOS 27.
 
 Everything is built on GitHub Actions, so no Mac is needed. The behaviour is defined in the
-Habiti Functional Specification (v1.21); requirement IDs such as DAY-01 in the code and tests refer
+Habiti Functional Specification (v1.22); requirement IDs such as DAY-01 in the code and tests refer
 to it.
 
 ## What's in the repository
