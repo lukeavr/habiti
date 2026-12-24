@@ -188,6 +188,32 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    /// BG-12: with a wallpaper, both celebrations have about the frosting of the Log sheet. The Test workflow
+    /// can film this test, to see them open and slide away.
+    @MainActor
+    func testFrostedCelebrations() throws {
+        for (name, background) in [("dark wallpaper", "-darkWallpaper"), ("light wallpaper", "-sampleWallpaper")] {
+            var app = launch(["-demoData", background])
+            element(app, "row.Read").tap()
+            XCTAssertTrue(element(app, "log.save").waitForExistence(timeout: 5))
+            sleep(1)
+            screenshot(app, "150 Log sheet, " + name)
+
+            app = launch(["-milestoneHabit", background])
+            element(app, "row.Milestone test").tap()
+            let next = app.buttons["celebration.continue"].firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 10))
+            sleep(1)
+            screenshot(app, "151 Streak milestone, " + name)
+            next.tap()
+            XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
+            sleep(1)
+            screenshot(app, "152 Perfect day, " + name)
+            app.buttons["celebration.continue"].firstMatch.tap()
+            XCTAssertTrue(element(app, "celebration").waitForNonExistence(timeout: 5))
+        }
+    }
+
     /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.
     @MainActor
     func testDarkWallpaper() throws {

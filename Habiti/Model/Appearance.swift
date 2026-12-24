@@ -124,13 +124,14 @@ final class Appearance {
         image = UIImage(contentsOfFile: imageURL.path)
         frosted = UIImage(contentsOfFile: frostedURL.path)
         clear = UIImage(contentsOfFile: clearURL.path)
+        middle = UIImage(contentsOfFile: middleURL.path)
         NotificationCenter.default.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
             }
         }
-        // An image saved by an earlier version has no clear copy for Habits yet (BG-09).
-        if usesWallpaper, image != nil, clear == nil || details?.plan.clear == nil {
+        // An image saved by an earlier version has no copy yet for Habits (BG-09) or the celebrations (BG-12).
+        if usesWallpaper, image != nil, clear == nil || details?.plan.clear == nil || middle == nil || details?.plan.middle == nil {
             Task { try? await setFrost(frost) }
         }
     }
@@ -285,6 +286,8 @@ final class Appearance {
     private(set) var image: UIImage?
     private(set) var frosted: UIImage?
     private(set) var clear: UIImage?
+    /// The copy behind the celebrations, between those two (BG-12).
+    private(set) var middle: UIImage?
     private(set) var reduceTransparency: Bool
     /// The size of the app's window, so the wallpaper stays still while screens slide over it.
     var windowSize: CGSize = .zero
@@ -298,13 +301,20 @@ final class Appearance {
     /// The wallpaper with the frosting of one level, tint included. It is prepared once and kept, so that a
     /// screen that moves only has one opaque picture to draw (NAV-15).
     func wallpaper(_ level: FrostDepth, dark: Bool) -> UIImage? {
-        guard let source = level == .habits ? clear ?? frosted : frosted else { return nil }
+        let copy: UIImage? = switch level {
+        case .habits: clear
+        case .celebration: middle
+        case .main, .page: nil
+        }
+        guard let source = copy ?? frosted else { return nil }
         let key = WallpaperKey(level: level, dark: dark, source: ObjectIdentifier(source))
         if let ready = prepared[key] { return ready }
         let plan = details?.plan
         var tints: [Double]
         if level == .habits, clear != nil, let habits = plan?.clear {
             tints = [dark ? habits.darkTint : habits.lightTint]
+        } else if level == .celebration, middle != nil, let middle = plan?.middle {
+            tints = [dark ? middle.darkTint : middle.lightTint]
         } else {
             tints = [(dark ? plan?.darkTint : plan?.lightTint) ?? 0.4]
         }
@@ -315,7 +325,10 @@ final class Appearance {
         format.opaque = true
         let bounds = CGRect(origin: .zero, size: source.size)
         let picture = UIGraphicsImageRenderer(size: source.size, format: format).image { context in
-            source.draw(in: bounds)
+            let zoomed = CGSize(width: bounds.width * Self.zoom, height: bounds.height * Self.zoom)
+            source.draw(in: CGRect(
+                x: (bounds.width - zoomed.width) / 2, y: (bounds.height - zoomed.height) / 2, width: zoomed.width, height: zoomed.height
+            ))
             for tint in tints {
                 (dark ? UIColor.black : .white).withAlphaComponent(tint).setFill()
                 context.fill(bounds, blendMode: .normal)
@@ -324,6 +337,10 @@ final class Appearance {
         prepared[key] = picture
         return picture
     }
+
+    /// iOS draws a wallpaper larger than the screen, so Habiti does too, and the two line up (BG-13).
+    /// Measured on Luke's iPhone, by comparing the Home Screen with Habiti: 1.13, from the middle.
+    private static let zoom: CGFloat = 1.13
 
     private struct WallpaperKey: Hashable {
         let level: FrostDepth
@@ -360,6 +377,7 @@ final class Appearance {
     private var imageURL: URL { directory.appending(path: "image.jpg") }
     private var frostedURL: URL { directory.appending(path: "frosted.jpg") }
     private var clearURL: URL { directory.appending(path: "clear.jpg") }
+    private var middleURL: URL { directory.appending(path: "middle.jpg") }
 
     func useWallpaper(_ on: Bool) {
         guard on != usesWallpaper else { return }
@@ -458,11 +476,13 @@ final class Appearance {
         try prepared.image.write(to: imageURL, options: .atomic)
         try prepared.frosted.write(to: frostedURL, options: .atomic)
         try prepared.clear.write(to: clearURL, options: .atomic)
+        try prepared.middle.write(to: middleURL, options: .atomic)
         self.prepared = [:]
         withAnimation(.easeInOut(duration: 0.3)) {
             image = UIImage(data: prepared.image)
             frosted = UIImage(data: prepared.frosted)
             clear = UIImage(data: prepared.clear)
+            middle = UIImage(data: prepared.middle)
             details = Details(updatedAt: updatedAt, matched: prepared.matched, plan: prepared.plan)
         }
     }
@@ -472,6 +492,7 @@ final class Appearance {
         image = nil
         frosted = nil
         clear = nil
+        middle = nil
         details = nil
         prepared = [:]
     }
@@ -493,6 +514,8 @@ struct BackgroundImage: Sendable {
     let frosted: Data
     /// The clearer copy for Habits (BG-09).
     let clear: Data
+    /// The copy for the celebrations (BG-12).
+    let middle: Data
     let matched: MatchedAccent?
     let plan: FrostPlan
 
@@ -524,10 +547,11 @@ struct BackgroundImage: Sendable {
 
         guard let frosted = blurred(small, share: level.blurShare),
               let clear = blurred(medium, share: level.clearBlurShare),
+              let middle = blurred(medium, share: level.middleBlurShare),
               let pixels = Self.pixels(of: small) else { throw PrepareError.unreadable }
 
         let plan = FrostPlan(pixels: pixels, width: sampleSide, level: level)
-        return BackgroundImage(image: kept, frosted: frosted, clear: clear, matched: AccentMatcher.accent(pixels: pixels, frost: plan), plan: plan)
+        return BackgroundImage(image: kept, frosted: frosted, clear: clear, middle: middle, matched: AccentMatcher.accent(pixels: pixels, frost: plan), plan: plan)
     }
 
     /// - Parameter share: The blur, as a share of the image's shorter side.
@@ -604,6 +628,8 @@ extension Color {
 enum FrostDepth: Hashable {
     /// Habits: like the panel of an open app folder.
     case habits
+    /// The streak milestone and the perfect day: about as much as the Log sheet (BG-12).
+    case celebration
     /// Statistics and the Settings list.
     case main
     /// The pages opened from those, Habit detail, and every sheet.

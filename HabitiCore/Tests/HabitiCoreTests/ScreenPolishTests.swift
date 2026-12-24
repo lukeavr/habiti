@@ -190,12 +190,29 @@ struct ClearFrostTests {
         }
     }
 
+    @Test("The frosting behind the celebrations is between Habits and Statistics, and text on it can be read", arguments: FrostLevel.allCases)
+    func middle(level: FrostLevel) throws {
+        #expect(level.clearBlurShare < level.middleBlurShare && level.middleBlurShare < level.blurShare)
+        for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {
+            let plan = FrostPlan(pixels: image(a, b), width: 64, level: level)
+            let middle = try #require(plan.middle), clear = try #require(plan.clear)
+            #expect(clear.lightTint < middle.lightTint && middle.lightTint <= plan.lightTint)
+            #expect(middle.darkTint <= plan.darkTint)
+            for part in [a, b] {
+                let light = RGBColor.white.over(part, opacity: middle.lightTint), dark = RGBColor.black.over(part, opacity: middle.darkTint)
+                #expect(RGBColor.black.over(light, opacity: FrostPlan.secondaryOpacity).contrast(with: light) >= FrostPlan.textContrast)
+                #expect(RGBColor.white.over(dark, opacity: FrostPlan.secondaryOpacity).contrast(with: dark) >= FrostPlan.textContrast)
+            }
+        }
+    }
+
     @Test("Details that were saved before the clear frosting existed can still be read")
     func readsOldDetails() throws {
         let plan = FrostPlan(pixels: image(Self.night, Self.sea), width: 64, level: .standard)
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(plan)) as? [String: Any])
         json["clear"] = nil
+        json["middle"] = nil
         let old = try JSONDecoder().decode(FrostPlan.self, from: JSONSerialization.data(withJSONObject: json))
-        #expect(old.clear == nil && old.lightTint == plan.lightTint)
+        #expect(old.clear == nil && old.middle == nil && old.lightTint == plan.lightTint)
     }
 }
