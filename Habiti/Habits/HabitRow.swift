@@ -17,6 +17,7 @@ struct HabitRow: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
+    @Environment(Appearance.self) private var appearance
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var dragOffset: CGFloat = 0
     @State private var celebration: (moment: FeedbackMoment, start: Date)?
@@ -66,7 +67,13 @@ struct HabitRow: View {
             // Completed rows stay in place with a filled accent background (DV-05). Rows are
             // content, so they use solid backgrounds rather than glass (LG-1).
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(rowDone ? AnyShapeStyle(HabitTint.color(for: habit).opacity(0.22)) : AnyShapeStyle(Color.habitiCard))
+                .fill(rowDone && !appearance.showsWallpaper ? AnyShapeStyle(.clear) : AnyShapeStyle(Color.habitiHabitCard))
+                .overlay {
+                    if rowDone {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(HabitTint.color(for: habit).opacity(appearance.showsWallpaper ? 0.3 : 0.22))
+                    }
+                }
         }
         .contentShape(.rect(cornerRadius: 16))
         .overlay {

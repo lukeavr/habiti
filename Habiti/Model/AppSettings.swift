@@ -13,6 +13,7 @@ final class AppSettings {
         self.defaults = defaults
         userName = defaults.string(forKey: Keys.userName) ?? ""
         onboardingDone = defaults.bool(forKey: Keys.onboardingDone)
+        perfectDayShown = defaults.object(forKey: Keys.perfectDayShown) as? Int
         tapDefault = defaults.string(forKey: Keys.tapDefault).flatMap(TapBehaviour.init(rawValue:)) ?? .smart
         swipeDefault = defaults.string(forKey: Keys.swipeDefault).flatMap(SwipeBehaviour.init(rawValue:)) ?? .complete
         if let data = defaults.data(forKey: Keys.dayBoundaries),
@@ -55,6 +56,7 @@ final class AppSettings {
     private enum Keys {
         static let userName = "profile.name"
         static let onboardingDone = "onboarding.done"
+        static let perfectDayShown = "celebration.perfectDay"
         static let tapDefault = "logging.tap"
         static let swipeDefault = "logging.swipe"
         static let dayBoundaries = "calendar.dayBoundaries"
@@ -121,6 +123,12 @@ final class AppSettings {
 
     var onboardingDone: Bool {
         didSet { defaults.set(onboardingDone, forKey: Keys.onboardingDone) }
+    }
+
+    /// The day number of the last perfect day that was celebrated on this device, so that opening Habiti
+    /// doesn't celebrate it again (PRF-06).
+    @ObservationIgnored var perfectDayShown: Int? {
+        didSet { defaults.set(perfectDayShown, forKey: Keys.perfectDayShown) }
     }
 
     /// The app default for taps (Settings › Logging).
@@ -292,6 +300,7 @@ final class AppSettings {
         eveningSummaryMinutes = 20 * 60
         snoozeOptions = Set(ReminderPlanner.Snooze.allCases)
         triggers = ShortcutTriggers()
+        perfectDayShown = nil
         // Last, because it brings onboarding back.
         onboardingDone = false
     }

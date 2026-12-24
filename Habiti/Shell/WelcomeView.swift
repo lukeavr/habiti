@@ -64,9 +64,11 @@ struct WelcomeView: View {
 
     var body: some View {
         WelcomeArt(greeting: greeting, filled: filled)
+            .wallpaperShade()
+            .textOnWallpaper()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemBackground).ignoresSafeArea())
-            .habitiBackground()
+            .habitiBackground(.habits)
             .contentShape(.rect)
             // A tap skips it once Day view is ready.
             .onTapGesture { if ready { finish() } }

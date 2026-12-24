@@ -66,6 +66,8 @@ final class ShellState {
     /// True while the Statistics cards are being edited, when a sideways drag belongs to the list.
     var editingStatistics = false
     @ObservationIgnored let swipeArbiter = SwipeArbiter()
+    /// Where the main screens are.
+    @ObservationIgnored let motion = PagerMotion()
 
     /// Opens a day in Day view (WK-02, MN-02, YR-01, HD-05).
     func openDay(_ day: LocalDay) {
@@ -158,20 +160,21 @@ struct HabitRoute: Hashable {
 
 /// The navigation shell (spec 2.2 and 4.3).
 ///
-/// - The three main screens sit side by side in a pager, like Home Screen pages, underneath the
-///   native Liquid Glass tab bar. A swipe moves the screens with the finger and settles on the
-///   nearest one with a spring; letting go before a quarter of the width, without a flick, springs
-///   back. Tapping a tab slides the new screen in from its side in about 0.35 seconds, and the
-///   glass disc moves in step. There is a gentle rubber band at both ends and no wrap-around.
-///   With Reduce Motion on, taps and swipes cross-fade instead (FD11, M2-13 to M2-15).
+/// - Habits lies at the back. Statistics is pulled over it from the left and Settings from the right, with
+///   the corners of the device (NAV-13), underneath the glass navigation bar. A swipe moves the screen with
+///   the finger. When the finger lifts, the screen carries on from the same speed and stops at its place
+///   without a bounce (NAV-15). Letting go before a quarter of the width, without a flick, takes it back.
+///   Tapping a tab moves the screen the same way in about 0.35 seconds, and the glass disc moves in step.
+///   The contents give way a little at both ends, and there is no wrap-around. With Reduce Motion on, taps
+///   and swipes cross-fade instead (FD11, M2-13 to M2-15).
 /// - On iPhone, and in a narrow iPad window, `NavigationBar` floats at the bottom of the screen over the
 ///   pager. The + button is a glass circle beside it, on Habits only (NAV-06). The bar and the button
 ///   together are as wide as the bar alone on the other screens, so the bottom of the screen looks
 ///   equally full everywhere (NAV-11). Leaving Habits, the button shrinks back into the bar, and the bar
 ///   then grows to the right into its place. Going to Habits is the reverse. The bar's left edge never
 ///   moves.
-/// - On iPad the standard TabView draws only its tab bar, at the top of the screen (IPD-01). Its pages are
-///   empty and clear, so the pager shows through. The + button floats at the bottom right.
+/// - On iPad the standard TabView draws only its tab bar, at the top of the screen (IPD-01). It gets no
+///   more room than the bar needs, and the screens are behind it. The + button floats at the bottom right.
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
@@ -180,6 +183,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
     @Namespace private var namespace
 
@@ -187,10 +191,9 @@ struct RootView: View {
     /// The welcome covers the app from the first frame of a fresh open (LCH-01, LCH-02).
     @State private var showWelcome = AppEnvironment.shared.showsWelcome
     @State private var didLaunch = false
-    /// The pager's position: 0 for Statistics, 1 for Habits, 2 for Settings.
-    @State private var position: CGFloat = 1
-    /// How far the finger has moved the pager, in points.
-    @State private var dragOffset: CGFloat = 0
+    /// Where the screens are. This view never reads their places while drawing, so it isn't drawn again for every
+    /// frame of a swipe (NAV-15).
+    @State private var motion = AppEnvironment.shared.shell.motion
     @State private var logTarget: LogTarget?
     /// Where iPad's tab bar at the top ends.
     @State private var tabBarBottom: CGFloat = 0
@@ -212,32 +215,32 @@ struct RootView: View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
             ZStack(alignment: .bottom) {
-                // iPadOS's tab bar fills the window, so it goes behind the screens: in front of them, its
-                // empty pages would take every tap. The screens start under the bar, so they never cover it.
-                if !isCompact { tabBar.ignoresSafeArea(edges: .bottom) }
-                pager(width: width)
-                    .environment(\.isOverWallpaper, true)
-                    // On iPad the screens start under the tab bar at the top (IPD-01).
-                    .padding(.top, isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0))
+                ScreenPager(motion: motion, frame: pagerFrame(geometry), selection: shell.selection)
                     .gesture(screenSwipe(width: width))
+                if !isCompact {
+                    // iPadOS's tab bar would fill the window, and its empty pages would take every tap. So it
+                    // only gets the strip at the top that the screens leave free (IPD-01).
+                    tabBar
+                        .frame(height: tabBarBottom > 0 ? tabBarBottom : 120)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .ignoresSafeArea()
+                }
                 if isCompact { navigationBar(in: geometry) }
             }
             .overlay {
                 addButtonLayer(in: geometry)
             }
             .background {
-                // The one wallpaper behind every screen. It never moves, so nothing else can show at the
-                // edges while screens and pages slide (BG-08). Without a wallpaper it is the background of
-                // the screen: Statistics and Settings are grey.
-                Color.clear.habitiBackground(grouped: shell.selection != .habits)
-                if appearance.showsWallpaper {
-                    // Settings has a little more tint. It fades in place instead of sliding with the page,
-                    // so there is no edge to see.
-                    WallpaperListTint()
-                        .opacity(settingsShare(width: width))
-                        .ignoresSafeArea()
-                }
+                CornerProbe { motion.cornerRadius = $0 }
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+                ClockColour(isWhite: hasWhiteClock)
+                    .accessibilityHidden(true)
             }
+            .overlay(alignment: .top) { SwipeMeterLabel(meter: motion.meter) }
+            #if DEBUG
+            .overlay(alignment: .topTrailing) { ScrollHapticLabel() }
+            #endif
             .onChange(of: WindowSize(geometry), initial: true) { _, size in
                 appearance.windowSize = size.size
             }
@@ -266,16 +269,20 @@ struct RootView: View {
             }
         }
         .fullScreenCover(item: celebration) { celebration in
-            MilestoneCelebrationView(celebration: celebration) {
-                if !store.celebrations.isEmpty { store.celebrations.removeFirst() }
+            let dismiss = { store.celebrations.removeAll { $0.id == celebration.id } }
+            Group {
+                if celebration.isPerfectDay {
+                    PerfectDayCelebrationView(habits: celebration.value, dismiss: dismiss)
+                } else {
+                    MilestoneCelebrationView(celebration: celebration, dismiss: dismiss)
+                }
             }
+            // The next one in the queue starts from the beginning.
+            .id(celebration.id)
         }
         .onChange(of: shell.selection) { _, selection in
-            guard let index = AppTab.screens.firstIndex(of: selection), CGFloat(index) != position else { return }
-            withAnimation(Self.slide(reduceMotion: reduceMotion)) {
-                position = CGFloat(index)
-                dragOffset = 0
-            }
+            // A swipe has already sent the screens on their way.
+            if motion.destination != selection { move(to: selection) }
         }
         .onChange(of: shell.pendingLog) { _, pending in
             openPendingLog(pending)
@@ -370,56 +377,33 @@ struct RootView: View {
 
     // MARK: Pager
 
-    /// How much of Settings is on the screen, from 0 to 1.
-    private func settingsShare(width: CGFloat) -> Double {
-        Double(min(max(position - dragOffset / width - 1, 0), 1))
+    /// Whether the clock is white, like the text below it.
+    private var hasWhiteClock: Bool {
+        shell.selection == .habits && shell.habitsPath.isEmpty ? appearance.usesWhiteText(colorScheme) : colorScheme == .dark
     }
 
-    private static func slide(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.35, bounce: 0.12)
+    private func pagerFrame(_ geometry: GeometryProxy) -> PagerFrame {
+        PagerFrame(
+            window: WindowSize(geometry).size,
+            insets: geometry.safeAreaInsets,
+            contentTop: isCompact ? 0 : max(tabBarBottom - geometry.safeAreaInsets.top, 0),
+            cornerRadius: motion.cornerRadius
+        )
     }
 
-    @ViewBuilder
-    private func pager(width: CGFloat) -> some View {
-        let current = AppTab.screens.firstIndex(of: shell.selection) ?? 1
+    /// Sends the screens on their way. With Reduce Motion on they cross-fade in place (M2-15).
+    ///
+    /// - Parameter velocity: The finger's speed as it lifted, in screen widths a second.
+    private func move(to tab: AppTab, velocity: Double = 0) {
         if reduceMotion {
-            // M2-15: with Reduce Motion on, screens cross-fade instead of sliding.
-            ZStack {
-                ForEach(Array(AppTab.screens.enumerated()), id: \.offset) { index, tab in
-                    screen(tab)
-                        .opacity(index == current ? 1 : 0)
-                        .allowsHitTesting(index == current)
-                        .accessibilityHidden(index != current)
-                }
-            }
+            withAnimation(.easeInOut(duration: 0.25)) { motion.jump(to: tab) }
         } else {
-            HStack(spacing: 0) {
-                ForEach(Array(AppTab.screens.enumerated()), id: \.offset) { index, tab in
-                    screen(tab)
-                        .frame(width: width)
-                        .allowsHitTesting(index == current)
-                        .accessibilityHidden(index != current)
-                }
-            }
-            .frame(width: width, alignment: .leading)
-            .offset(x: -position * width + dragOffset)
-        }
-    }
-
-    @ViewBuilder
-    private func screen(_ tab: AppTab) -> some View {
-        switch tab {
-        case .statistics:
-            StatisticsScreen()
-        case .habits:
-            HabitsScreen()
-        case .settings:
-            SettingsScreen()
+            motion.settle(to: tab, velocity: velocity)
         }
     }
 
     /// iPadOS's tab bar on its own (IPD-01). Its pages are empty: the screens themselves live in the pager
-    /// in front of it.
+    /// behind it.
     private var tabBar: some View {
         TabView(selection: tabSelection) {
             Tab(AppTab.statistics.title, systemImage: AppTab.statistics.symbol, value: AppTab.statistics) {
@@ -489,22 +473,21 @@ struct RootView: View {
                     _ = shell.swipeArbiter.begin(at: value.start, velocity: value.velocity)
                 }
                 // NAV-12: a swipe that moves the screens is never also a tap.
-                return swipeEnabled && !shell.swipeArbiter.isRowSwipe
+                guard swipeEnabled && !shell.swipeArbiter.isRowSwipe else { return false }
+                if !reduceMotion { motion.beginDrag(moved: value.translation) }
+                return true
             },
             onChanged: { value in
                 if shell.swipeArbiter.isRowSwipe {
                     shell.swipeArbiter.changed(value.translation)
                     return
                 }
+                guard !reduceMotion else { return }
                 guard swipeEnabled else {
-                    dragOffset = 0
+                    motion.settle(to: shell.selection)
                     return
                 }
-                guard !reduceMotion else { return }
-                let index = AppTab.screens.firstIndex(of: shell.selection) ?? 1
-                let atEdge = (value.translation > 0 && index == 0) || (value.translation < 0 && index == AppTab.screens.count - 1)
-                // The screens follow the finger, with a gentle rubber band at both ends.
-                dragOffset = atEdge ? Self.rubberBand(value.translation, width: width) : value.translation
+                motion.drag(to: value.translation, width: value.width)
             },
             onEnded: { value in
                 if shell.swipeArbiter.isRowSwipe {
@@ -512,7 +495,7 @@ struct RootView: View {
                     return
                 }
                 guard swipeEnabled else {
-                    withAnimation(Self.slide(reduceMotion: reduceMotion)) { dragOffset = 0 }
+                    move(to: shell.selection)
                     return
                 }
                 let travelled = abs(value.translation) > value.width * 0.25
@@ -520,31 +503,22 @@ struct RootView: View {
                 let index = AppTab.screens.firstIndex(of: shell.selection) ?? 1
                 // Swiping right (finger moving right) shows the screen on the left.
                 let target = value.translation > 0 ? index - 1 : index + 1
+                let velocity = Double(value.velocity / max(value.width, 1))
                 if (travelled || flicked) && AppTab.screens.indices.contains(target) {
                     store.feedback.play(.selection, settings: settings)
-                    withAnimation(Self.slide(reduceMotion: reduceMotion)) {
-                        position = CGFloat(target)
-                        dragOffset = 0
-                    }
+                    move(to: AppTab.screens[target], velocity: velocity)
                     shell.selection = AppTab.screens[target]
                 } else {
-                    // Let go early: spring back.
-                    withAnimation(Self.slide(reduceMotion: reduceMotion)) { dragOffset = 0 }
+                    // Let go early: back to where it was.
+                    move(to: shell.selection, velocity: velocity)
                 }
             },
             onCancelled: {
+                let isRowSwipe = shell.swipeArbiter.isRowSwipe
                 shell.swipeArbiter.cancelled()
-                withAnimation(Self.slide(reduceMotion: reduceMotion)) { dragOffset = 0 }
+                if !isRowSwipe { move(to: shell.selection) }
             }
         )
-    }
-
-    /// A resistance that grows with distance, like the ends of a Home Screen.
-    private static func rubberBand(_ translation: CGFloat, width: CGFloat) -> CGFloat {
-        let limit = width * 0.12
-        let distance = abs(translation)
-        let resisted = limit * (1 - 1 / (distance / limit * 0.55 + 1))
-        return translation < 0 ? -resisted : resisted
     }
 
     // MARK: Celebrations and notifications
@@ -552,10 +526,8 @@ struct RootView: View {
     private var celebration: Binding<Celebration?> {
         Binding {
             showOnboarding || showWelcome ? nil : store.celebrations.first
-        } set: { value in
-            if value == nil, !store.celebrations.isEmpty {
-                store.celebrations.removeFirst()
-            }
+        } set: { _ in
+            // The celebration takes itself out of the queue, so that the next one isn't lost.
         }
     }
 
@@ -570,7 +542,7 @@ struct RootView: View {
     private func launch() {
         guard !didLaunch else { return }
         didLaunch = true
-        position = CGFloat(AppTab.screens.firstIndex(of: shell.selection) ?? 1)
+        motion.jump(to: shell.selection)
         // Onboarding shows once, on the first launch on a device with no habits (ONB-01).
         if !settings.onboardingDone && habits.isEmpty {
             showOnboarding = true

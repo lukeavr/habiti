@@ -41,6 +41,12 @@ struct Celebration: Identifiable, Equatable {
     let isBest: Bool
     /// Reached from a notification while the app was closed (MIL-05).
     let whileAway: Bool
+    /// Every habit due today is done (PRF-06). `value` is then how many habits that is.
+    var isPerfectDay = false
+
+    static func perfectDay(habits: Int) -> Celebration {
+        Celebration(habitName: "", value: habits, unit: .days, isBest: false, whileAway: false, isPerfectDay: true)
+    }
 }
 
 /// Where a log came from (spec 9.1).
@@ -638,11 +644,23 @@ final class HabitStore {
     }
 
     /// Whether every habit due today is complete (PRF-02). Quota habits don't count (PRF-05).
-    func isPerfectDay(_ day: LocalDay) -> Bool {
+    func isPerfectDay(_ day: LocalDay) -> Bool { perfectDayHabits(day) != nil }
+
+    /// How many habits were due on a perfect day, or nil when the day isn't one.
+    private func perfectDayHabits(_ day: LocalDay) -> Int? {
         let habits = allHabits()
         let histories = self.histories(of: habits)
         let plan = DayPlanner.plan(day: day, today: today, habits: habits.map { $0.planned(from: histories[$0.id]!) }, dayStart: settings.dayBoundary)
-        return DayScore.isPerfect(plan.due.map { histories[$0]?.progress(on: day).openOutcome })
+        return DayScore.isPerfect(plan.due.map { histories[$0]?.progress(on: day).openOutcome }) ? plan.due.count : nil
+    }
+
+    /// Queues the perfect day celebration, if today is perfect (PRF-06).
+    ///
+    /// - Parameter silently: Counts today as celebrated without showing anything.
+    private func celebratePerfectDay(silently: Bool = false) {
+        guard let count = perfectDayHabits(today) else { return }
+        settings.perfectDayShown = today.number
+        if !silently { celebrations.append(.perfectDay(habits: count)) }
     }
 
     /// After a log: decides and plays the feedback, shows the toast, and records a milestone.
@@ -655,14 +673,17 @@ final class HabitStore {
         // Every source sends signals (TRG-05).
         checkTriggers(habit, day: day, before: before.history)
 
-        var milestone = Milestones.reached(before: before.streaks.currentPerfect, after: afterStreaks.currentPerfect)
-        if let value = milestone, let start = afterStreaks.currentPerfectStart, wasShown(habit, value: value, start: start) {
-            milestone = nil
-        }
+        // Every time a log reaches a milestone it counts, also when a habit was undone and done again (MIL-06).
+        let milestone = Milestones.reached(before: before.streaks.currentPerfect, after: afterStreaks.currentPerfect)
+        let makesPerfectDay = day == today && !before.perfectDay && isPerfectDay(today)
 
         // FBK-02: completions from a notification, widget or Shortcut play no sound or animation.
-        // Their milestones are celebrated the next time the app opens (MIL-05).
-        guard source == .app else { return }
+        // What they reach is celebrated the next time the app opens (MIL-05), even if it was before.
+        guard source == .app else {
+            if let milestone, let start = afterStreaks.currentPerfectStart { forgetShown(habit, value: milestone, start: start) }
+            if makesPerfectDay { settings.perfectDayShown = nil }
+            return
+        }
 
         if afterState == .complete || afterState == .partial {
             toast = UndoToast(message: String(localized: "\(habit.name) done"), action: .removeLogs(action))
@@ -686,12 +707,16 @@ final class HabitStore {
             after: afterState,
             milestone: milestone,
             perfectDayBefore: before.perfectDay,
-            perfectDayAfter: day == today && isPerfectDay(today),
+            perfectDayAfter: before.perfectDay || makesPerfectDay,
             early: early
         )
         switch decision {
         case .tick:
             feedback.play(.selection, settings: settings)
+        case .moment(.perfectDay):
+            // The full screen plays the sound and the haptics, in time with its own dots (PRF-06).
+            feedback.play(.selection, settings: settings)
+            lastFeedback = FeedbackEvent(habitID: habit.id, day: day, slot: slot, moment: .normal)
         case .moment(let moment):
             feedback.play(.moment(moment), settings: settings)
             lastFeedback = FeedbackEvent(habitID: habit.id, day: day, slot: slot, moment: moment == .milestone ? .normal : moment)
@@ -706,6 +731,8 @@ final class HabitStore {
                 ))
             }
         }
+        // A streak milestone comes first, and the perfect day follows it.
+        if makesPerfectDay { celebratePerfectDay() }
     }
 
     private func undone() {
@@ -732,6 +759,15 @@ final class HabitStore {
         save(changed: habit)
     }
 
+    /// Lets a milestone that was reached again outside the app be celebrated again (MIL-06).
+    private func forgetShown(_ habit: Habit, value: Int, start: LocalDay) {
+        let records = (habit.milestonesShown ?? []).filter { $0.value == value && $0.streakStartDay == start.number }
+        guard !records.isEmpty else { return }
+        habit.milestonesShown?.removeAll { records.contains($0) }
+        for record in records { context.delete(record) }
+        save(changed: habit)
+    }
+
     /// Finds milestones reached outside the app, such as from a notification's Done button, and
     /// queues them to be celebrated once: "While you were away: 30 days of Meditate." (MIL-05).
     ///
@@ -755,6 +791,8 @@ final class HabitStore {
                 ))
             }
         }
+        // PRF-06: today can have become perfect from a widget, a reminder or a shortcut.
+        if settings.perfectDayShown != today.number { celebratePerfectDay(silently: silently) }
     }
 
     /// Saves, then lets reminders reschedule (NTF-02, EVE-02). Calls close together are merged.

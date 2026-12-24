@@ -238,6 +238,157 @@ struct MilestoneCelebrationView: View {
     }
 }
 
+/// The perfect day celebration (spec 4.16, PRF-06): the ring burst of a completed row, on the whole screen.
+/// A ring closes around a tick, then bursts into dots that fly to the edges, and a circle of dots stays. Like
+/// the milestone, it waits for a tap.
+struct PerfectDayCelebrationView: View {
+    /// How many habits were due today, and are done.
+    let habits: Int
+    let dismiss: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppSettings.self) private var settings
+    /// When the ring starts to close. Nil until the screen has slid in.
+    @State private var startedAt: Date?
+    @State private var showMessage = false
+    @State private var isStill = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            // Its middle is where the dots come from.
+            Image(systemName: "checkmark")
+                .font(.system(size: 56, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: 2 * PerfectDayBurst.discRadius, height: 2 * PerfectDayBurst.discRadius)
+                .background(Color.habitiAccent, in: .circle)
+                .scaleEffect(showMessage || reduceMotion ? 1 : 0.6)
+                .opacity(showMessage ? 1 : 0)
+                .background {
+                    TimelineView(.animation(paused: isStill)) { context in
+                        PerfectDayBurst(elapsed: elapsed(at: context.date))
+                    }
+                    // Large enough for the dots to leave the screen from its middle.
+                    .frame(width: 1_600, height: 1_600)
+                }
+                .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                Text("Perfect day")
+                    .font(.largeTitle.weight(.heavy))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Every habit done today. Well done!")
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                Text(Wording.habitsDone(habits))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 76)
+            .opacity(showMessage ? 1 : 0)
+            .offset(y: showMessage || reduceMotion ? 0 : 16)
+            Spacer()
+            Button(action: dismiss) {
+                Text("Continue").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .padding(.horizontal, 32)
+            .padding(.bottom, 24)
+            .opacity(showMessage ? 1 : 0)
+            .accessibilityIdentifier("celebration.continue")
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground))
+        .contentShape(Rectangle())
+        .onTapGesture { dismiss() }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("celebration")
+        .task { await run() }
+    }
+
+    private func elapsed(at date: Date) -> Double {
+        // At the end, and with Reduce Motion on, only the circle of dots shows.
+        if isStill { return PerfectDayBurst.duration }
+        guard let startedAt else { return 0 }
+        return date.timeIntervalSince(startedAt)
+    }
+
+    private func run() async {
+        if reduceMotion {
+            isStill = true
+            FeedbackPlayer.shared.play(.moment(.perfectDay), settings: settings)
+            withAnimation(.easeOut(duration: 0.3)) { showMessage = true }
+            return
+        }
+        // The screen slides in first, so that the ring is seen from its start.
+        try? await Task.sleep(for: .milliseconds(350))
+        startedAt = .now
+        FeedbackPlayer.shared.play(.moment(.perfectDay), settings: settings)
+        // The sharp tap of the haptics lands as the ring bursts.
+        try? await Task.sleep(for: .seconds(PerfectDayBurst.burstAt))
+        withAnimation(.spring(duration: 0.4, bounce: 0.3)) { showMessage = true }
+        try? await Task.sleep(for: .seconds(PerfectDayBurst.duration - PerfectDayBurst.burstAt))
+        isStill = true
+    }
+}
+
+/// The ring and the dots of the perfect day celebration.
+private struct PerfectDayBurst: View {
+    let elapsed: Double
+
+    static let discRadius: CGFloat = 56
+    /// The same moment as on a row (`RingBurst`), which the haptics are made for.
+    static let burstAt = 0.36
+    static let duration = 1.36
+
+    private static let ringRadius: CGFloat = 84
+    private static let perCircle = 16
+
+    var body: some View {
+        let accent = Color.habitiAccent
+        Canvas { context, size in
+            let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+            func dot(_ angle: Double, _ distance: CGFloat, _ radius: CGFloat, _ opacity: Double) {
+                let point = CGPoint(x: centre.x + cos(angle) * distance, y: centre.y + sin(angle) * distance)
+                let rect = CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)
+                context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(opacity)))
+            }
+
+            guard elapsed >= Self.burstAt else {
+                // The ring closes.
+                var ring = Path()
+                let share = min(max(elapsed / Self.burstAt, 0), 1)
+                ring.addArc(center: centre, radius: Self.ringRadius, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * share), clockwise: false)
+                context.stroke(ring, with: .color(accent), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                return
+            }
+
+            let time = min((elapsed - Self.burstAt) / (Self.duration - Self.burstAt), 1)
+            let eased = 1 - pow(1 - time, 3)
+            // Four circles of dots fly out, each further than the one before, and fade.
+            if time < 1 {
+                for circle in 0..<4 {
+                    for index in 0..<Self.perCircle {
+                        let angle = (Double(index) + (circle.isMultiple(of: 2) ? 0 : 0.5)) / Double(Self.perCircle) * 2 * .pi
+                        let reach = CGFloat(170 + circle * 130) * (index.isMultiple(of: 2) ? 1 : 0.86)
+                        dot(angle, Self.ringRadius + eased * reach, CGFloat(9 - circle) * (1 - time * 0.4), (1 - time) * (index.isMultiple(of: 3) ? 0.55 : 1))
+                    }
+                }
+                let halo = Self.ringRadius + eased * 240
+                let rect = CGRect(x: centre.x - halo, y: centre.y - halo, width: 2 * halo, height: 2 * halo)
+                context.stroke(Path(ellipseIn: rect), with: .color(accent.opacity((1 - time) * 0.35)), lineWidth: 3)
+            }
+            // One circle stays around the tick.
+            for index in 0..<Self.perCircle {
+                dot(Double(index) / Double(Self.perCircle) * 2 * .pi, Self.ringRadius + eased * 8, index.isMultiple(of: 2) ? 6 : 4, index.isMultiple(of: 2) ? 1 : 0.55)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// The rising colour, with a gentle curve on top.
 private struct Wave: Shape {
     var level: CGFloat

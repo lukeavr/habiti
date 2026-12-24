@@ -89,4 +89,30 @@ final class PadTests: XCTestCase {
         }
         XCUIDevice.shared.orientation = .portrait
     }
+
+    /// BG-09, IPD-03: the levels of frosting on iPad, where the Settings list and its page are side by side.
+    @MainActor
+    func testWallpaper() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-demoData", "-sampleWallpaper"]
+        app.launch()
+        XCTAssertTrue(app.segmentedControls["habits.period"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20))
+        sleep(2)
+        screenshot(app, "127 iPad wallpaper, Day")
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.12))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.12))
+        left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.2)
+        sleep(1)
+        XCTAssertTrue(tab(app, "Statistics").isSelected)
+        screenshot(app, "127 iPad wallpaper, Statistics")
+        tab(app, "Settings").tap()
+        sleep(1)
+        element(app, "settings.appearance").tap()
+        sleep(1)
+        screenshot(app, "127 iPad wallpaper, Settings")
+        element(app, "appearance.background").tap()
+        sleep(1)
+        screenshot(app, "127 iPad wallpaper, Background")
+    }
 }

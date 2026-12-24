@@ -63,6 +63,7 @@ struct WidgetSnapshotTests {
         #expect(share(0) == 0)
         #expect(share(7) == 7.0 / 30)
         #expect(share(15) == 0.5)
-        #expect(share(2_000) == 1)
+        #expect(share(150) == 0.75)
+        #expect(share(10_000) == 1)
     }
 }

@@ -46,6 +46,9 @@ struct SettingsScreen: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    /// The width of the list on iPad. The page beside it has a stronger frosting (BG-09).
+    static let listWidth: CGFloat = 360
+
     /// On iPad the list stays on the left and the page is on the right (IPD-03).
     private var isWide: Bool { horizontalSizeClass == .regular }
     private var widePage: SettingsPage { shell.settingsPage ?? .profile }
@@ -55,7 +58,7 @@ struct SettingsScreen: View {
         Group {
             if isWide {
                 HStack(spacing: 0) {
-                    list.frame(width: 360)
+                    list.frame(width: Self.listWidth)
                     Divider().ignoresSafeArea()
                     NavigationStack(path: $shell.settingsPath) {
                         page(widePage)
@@ -89,7 +92,7 @@ struct SettingsScreen: View {
     }
 
     private var list: some View {
-        HabitiForm {
+        HabitiForm(level: .main) {
             Section {
                 row(.profile, "Profile", icon: "person.fill", value: settings.userName, id: "profile")
                 row(.habits, "Habits", icon: "checklist", value: habits.filter(\.isActive).count.formatted(), id: "habits")

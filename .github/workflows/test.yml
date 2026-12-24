@@ -148,9 +148,14 @@ jobs:
           brew install ffmpeg
           python3 scripts/find_white_edges.py build/film.mov build/screenshots
           cp build/film.mov build/screenshots/
-          for f in build/screenshots/white-edges-*.png; do
+          # Small copies of the frames in which something moves, to see how screens slide over each other.
+          ffmpeg -v error -i build/film.mov -frames:v 4 \
+            -vf "fps=20,scale=150:-2,select='gt(scene,0.03)',tile=10x4:padding=4" -fps_mode vfr build/screenshots/moving-%d.png || true
+          for f in build/screenshots/white-edges-*.png build/screenshots/moving-*.png; do
             [ -e "$f" ] || continue
-            sips -Z 500 -s format jpeg -s formatOptions 50 "$f" --out /tmp/shot.jpg >/dev/null
+            size=500
+            case "$f" in *moving*) size=1540 ;; esac
+            sips -Z "$size" -s format jpeg -s formatOptions 50 "$f" --out /tmp/shot.jpg >/dev/null
             echo "SHOT-BEGIN $(basename "$f")"
             base64 -i /tmp/shot.jpg | fold -w 3000
             echo "SHOT-END"
