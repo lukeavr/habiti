@@ -346,8 +346,12 @@ struct DayView: View {
         while ContinuousClock.now < end {
             try? await Task.sleep(for: .milliseconds(33))
             guard !Task.isCancelled, !dayStarts.isMoved else { return }
-            if let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) >= 1 {
+            guard let start = dayStarts.reported[day] else { continue }
+            if abs(start - dayStarts.visibleTop) >= 1 {
                 proxy.scrollTo(day, anchor: .top)
+                land(on: day)
+            } else if shell.dayInView != day {
+                // The day is in place, but one above it reported a place it only had for a moment.
                 land(on: day)
             }
         }

@@ -97,7 +97,7 @@ struct WelcomeView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active, !started else { return }
             started = true
-            Task { await rise() }
+            rise()
         }
         .onChange(of: ready && held) { _, done in
             if done { leave() }
@@ -106,14 +106,20 @@ struct WelcomeView: View {
         .accessibilityIdentifier("welcome")
     }
 
-    private func rise() async {
-        withAnimation(.easeOut(duration: Self.arrival)) { cover = 1 }
-        try? await Task.sleep(for: .seconds(Self.arrival))
-        // A tap may have sent it away already.
-        if !leaving { isUp = true }
-        showsCurtain = false
-        try? await Task.sleep(for: .seconds(Self.hold))
-        held = true
+    /// The animation itself says when it is done: while the app is still starting, it can begin late.
+    private func rise() {
+        withAnimation(.easeOut(duration: Self.arrival)) {
+            cover = 1
+        } completion: {
+            // A tap may have sent it away already.
+            guard !leaving else { return }
+            isUp = true
+            showsCurtain = false
+            Task {
+                try? await Task.sleep(for: .seconds(Self.hold))
+                held = true
+            }
+        }
     }
 
     private func leave() {
@@ -171,13 +177,16 @@ private struct WelcomeBacking: View {
     @Environment(Appearance.self) private var appearance
 
     var body: some View {
-        Color(level == .habits ? .systemBackground : .systemGroupedBackground)
-            .overlay {
-                if appearance.showsWallpaper { WallpaperPicture(level: level, window: frame.window) }
+        // As an overlay, so that its size doesn't push it out of its place in the safe area.
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                Color(level == .habits ? .systemBackground : .systemGroupedBackground)
+                    .overlay {
+                        if appearance.showsWallpaper { WallpaperPicture(level: level, window: frame.window) }
+                    }
+                    .frame(width: frame.window.width, height: frame.window.height)
+                    .offset(x: -frame.insets.leading, y: -frame.insets.top)
             }
-            .frame(width: frame.window.width, height: frame.window.height)
-            .offset(x: -frame.insets.leading, y: -frame.insets.top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .accessibilityHidden(true)
     }
 }
