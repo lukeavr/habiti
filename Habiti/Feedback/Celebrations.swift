@@ -146,8 +146,6 @@ struct MilestoneCelebrationView: View {
     @State private var rise: CGFloat = 0.12
     @State private var number: Int
     @State private var showMessage = false
-    /// Whether the rising frosted wallpaper has passed the count.
-    @State private var isPastCount = false
     /// Whether the colour or the wallpaper has risen all the way.
     @State private var isFull = false
     /// One of the messages, picked when the celebration opens (MIL-08).
@@ -248,7 +246,7 @@ struct MilestoneCelebrationView: View {
     private var countColour: Color {
         if isFrosted {
             // Until then the count is on the wallpaper of Habits, with the colour of text there (BG-10).
-            return isPastCount ? .primary : appearance.usesWhiteText(colorScheme) ? .white : .black
+            return showMessage ? .primary : appearance.usesWhiteText(colorScheme) ? .white : .black
         }
         return showMessage ? .white : .primary
     }
@@ -290,7 +288,6 @@ struct MilestoneCelebrationView: View {
             // MIL-03: a fade with the final number; haptics and sound still play.
             number = celebration.value
             rise = 1.1
-            isPastCount = true
             isFull = true
             withAnimation(.easeOut(duration: 0.3)) { showMessage = true }
             return
@@ -300,7 +297,8 @@ struct MilestoneCelebrationView: View {
         // 0.5 s: the digits roll.
         try? await Task.sleep(for: .milliseconds(500))
         withAnimation(.snappy(duration: 0.25)) { number = celebration.value }
-        withAnimation(.easeOut(duration: 0.2)) { isPastCount = true }
+        // The colour of the count has to wait until they have: a change while they roll makes iOS draw them
+        // twice, with the blur cut off in a straight line (B14).
         // 0.9 s: the new number lands; the message and Continue appear.
         try? await Task.sleep(for: .milliseconds(400))
         isFull = true
