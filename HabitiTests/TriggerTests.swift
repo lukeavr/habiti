@@ -1,6 +1,7 @@
 import Foundation
 import HabitiCore
 import Testing
+import UserNotifications
 @testable import Habiti
 
 /// Shortcuts triggers with the stored data (spec 7.1). The rules themselves are tested in HabitiCore.
@@ -127,12 +128,14 @@ struct TriggerTests {
         let (store, _) = try make()
         let read = add("Read", to: store)
         let scheduler = ReminderScheduler()
-        func title(_ kind: PlannedReminder.Kind) -> String? {
+        func content(_ kind: PlannedReminder.Kind) -> UNNotificationContent? {
             let reminder = PlannedReminder(id: "test", kind: kind, fireAt: .now)
-            return scheduler.makeRequest(reminder, habits: [read.id: read], settings: store.settings)?.content.title
+            return scheduler.makeRequest(reminder, habits: [read.id: read], settings: store.settings)?.content
         }
         let time = try #require(WallClockTime(hour: 8, minute: 0))
-        #expect(title(.slot(habitID: read.id, day: store.today, time: time)) == "Time to Read.")
-        #expect(title(.summary(day: store.today, left: 2, habitIDs: [read.id])) == "2 habits left today.")
+        let reminder = content(.slot(habitID: read.id, day: store.today, time: time))
+        #expect(reminder?.title == "Habiti")
+        #expect(reminder?.body == "Time to Read.")
+        #expect(content(.summary(day: store.today, left: 2, habitIDs: [read.id]))?.title == "2 habits left today.")
     }
 }

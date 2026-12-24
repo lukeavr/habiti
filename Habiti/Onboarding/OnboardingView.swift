@@ -168,7 +168,10 @@ struct OnboardingView: View {
                         .fill(Color.habitiAccent)
                         .frame(width: 30, height: 30)
                         .overlay(Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.white))
-                    Text("Time to Meditate.").font(.subheadline.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Habiti").font(.subheadline.weight(.semibold))
+                        Text("Time to Meditate.").font(.subheadline)
+                    }
                 }
                 HStack(spacing: 8) {
                     Text("Done").frame(maxWidth: .infinity)
