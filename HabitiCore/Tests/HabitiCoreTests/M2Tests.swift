@@ -338,8 +338,10 @@ struct M2StreakTests {
         #expect(Milestones.reached(before: 2_099, after: 2_100) == 2_100)
         #expect(Milestones.values.prefix(8) == [7, 30, 100, 200, 300, 365, 400, 500])
         #expect(Milestones.highest(atMost: 120) == 100)
-        #expect(Milestones.years(730) == 2)
-        #expect(Milestones.years(100) == nil && Milestones.years(400) == nil)
+        #expect(Milestones.next(after: 7) == 30)
+        #expect(Milestones.next(after: 300) == 365)
+        #expect(Milestones.next(after: 365) == 400)
+        #expect(Milestones.next(after: 10_000) == nil)
     }
 
     @Test("MIL-06 each perfect run has its own start day, so a regrown milestone celebrates again")

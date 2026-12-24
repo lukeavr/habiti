@@ -217,7 +217,7 @@ private struct NavigationBarContent: View {
 }
 
 /// Draws its content for every step of an animated number.
-private struct AnimatedValue<Content: View>: View, @MainActor Animatable {
+struct AnimatedValue<Content: View>: View, @MainActor Animatable {
     var value: CGFloat
     @ViewBuilder let content: (CGFloat) -> Content
 

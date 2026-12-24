@@ -190,6 +190,7 @@ struct RootView: View {
     @State private var showOnboarding = false
     /// The welcome covers the app from the first frame of a fresh open (LCH-01, LCH-02).
     @State private var showWelcome = AppEnvironment.shared.showsWelcome
+    @State private var isWelcomeUp = false
     @State private var didLaunch = false
     /// Where the screens are. This view never reads their places while drawing, so it isn't drawn again for every
     /// frame of a swipe (NAV-15).
@@ -257,10 +258,11 @@ struct RootView: View {
         }
         .overlay {
             if showWelcome {
-                WelcomeView(greeting: settings.greeting, ready: shell.dayReady) {
-                    withAnimation(.easeIn(duration: WelcomeView.departure)) { showWelcome = false }
+                WelcomeView(
+                    greeting: settings.greeting, ready: shell.dayReady, cornerRadius: motion.cornerRadius, isUp: $isWelcomeUp
+                ) {
+                    showWelcome = false
                 }
-                .transition(.opacity)
             }
         }
         .fullScreenCover(isPresented: $showOnboarding) {
@@ -379,7 +381,7 @@ struct RootView: View {
 
     /// Whether the clock is white, like the text below it.
     private var hasWhiteClock: Bool {
-        shell.selection == .habits && shell.habitsPath.isEmpty ? appearance.usesWhiteText(colorScheme) : colorScheme == .dark
+        shell.selection == .habits && shell.habitsPath.isEmpty && !isWelcomeUp ? appearance.usesWhiteText(colorScheme) : colorScheme == .dark
     }
 
     private func pagerFrame(_ geometry: GeometryProxy) -> PagerFrame {
@@ -599,7 +601,7 @@ private struct BubbleEffect: ViewModifier {
 }
 
 /// The app window's full size, bars included.
-private struct WindowSize: Equatable {
+struct WindowSize: Equatable {
     let size: CGSize
 
     init(_ geometry: GeometryProxy) {

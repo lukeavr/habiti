@@ -651,12 +651,14 @@ extension EnvironmentValues {
 /// The wallpaper with the frosting of one level, as large as the window.
 struct WallpaperPicture: View {
     let level: FrostDepth
+    /// The size of the window, where the view knows it before `Appearance` does.
+    var window: CGSize?
 
     @Environment(Appearance.self) private var appearance
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let size = appearance.windowSize
+        let size = window ?? appearance.windowSize
         if let image = appearance.wallpaper(level, dark: colorScheme == .dark) {
             Image(uiImage: image)
                 .resizable()
@@ -667,7 +669,7 @@ struct WallpaperPicture: View {
     }
 }
 
-/// The frosted wallpaper of a sheet or the welcome. It stays still on the screen while the sheet moves.
+/// The frosted wallpaper of a sheet. It stays still on the screen while the sheet moves.
 private struct FrostedWallpaper: View {
     let level: FrostDepth
 

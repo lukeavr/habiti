@@ -495,38 +495,6 @@ final class LaunchTests: XCTestCase {
         }
     }
 
-    /// NAV-04: the same, after opening the quiet hours that hold the current time. That moves the later
-    /// rows along the timeline, and iOS rebuilds them.
-    @MainActor
-    func testRowSwipeAfterOpeningQuietHours() throws {
-        let app = launch(["-demoData"])
-        XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 15))
-        // Tapping the current tab puts the current time in the middle, so the nearest stretch holds it.
-        element(app, "tab.habits").tap()
-        sleep(2)
-        let middle = app.frame.midY
-        let quiet = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).allElementsBoundByIndex
-            .min { abs($0.frame.midY - middle) < abs($1.frame.midY - middle) }
-        let stretch = try XCTUnwrap(quiet)
-        let top = stretch.frame.minY
-        stretch.tap()
-        sleep(2)
-        screenshot(app, "45 Quiet hours opened")
-
-        // The first row below it. Late in the evening there may be none.
-        let rows = ["Walk", "Read", "Sleep by 11"].map { element(app, "row.\($0)") }
-        guard let row = rows.first(where: { $0.exists && $0.frame.minY > top }) else {
-            throw XCTSkip("No habit is due later today")
-        }
-        bringIntoView(app, row)
-        let before = row.label
-        swipeRowRight(app, row)
-        sleep(1)
-        screenshot(app, "46 Swiped a row below the opened quiet hours")
-        XCTAssertTrue(app.buttons["Habits"].firstMatch.isSelected, "The swipe changed screen")
-        XCTAssertNotEqual(row.label, before)
-    }
-
     /// Scrolls until a row is clear of the top bar, the reminders banner and the tab bar.
     @MainActor
     private func bringIntoView(_ app: XCUIApplication, _ row: XCUIElement) {

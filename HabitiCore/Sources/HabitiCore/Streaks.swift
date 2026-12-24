@@ -110,9 +110,9 @@ public enum Milestones {
         values.last { $0 <= streak }
     }
 
-    /// Milestone values in years, for wording such as "1 year of Meditate." (design 2.6).
-    public static func years(_ value: Int) -> Int? {
-        value >= 365 && value % 365 == 0 ? value / 365 : nil
+    /// The first milestone after a streak, or nil after the last one (MIL-09).
+    public static func next(after streak: Int) -> Int? {
+        values.first { $0 > streak }
     }
 }
 

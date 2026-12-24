@@ -26,7 +26,6 @@ struct WelcomeArt: View {
             Text(greeting)
                 .font(.title.bold())
                 .multilineTextAlignment(.center)
-                .opacity(filled ? 1 : 0)
                 .accessibilityIdentifier("greeting")
         }
         .padding(.horizontal, 24)
@@ -34,8 +33,8 @@ struct WelcomeArt: View {
 
     private func tile(row: Int, column: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.045, style: .continuous)
-        // The tiles fill from the top left to the bottom right, all within the 0.25 seconds.
-        let delay = reduceMotion ? 0 : Double(row + column) * 0.014
+        // The tiles fill from the top left to the bottom right, all while the welcome rises.
+        let delay = reduceMotion ? 0 : Double(row + column) * 0.02
         return shape
             .fill(Color.habitiAccent.opacity(AppIconPreview.shades[row][column]))
             .opacity(filled ? 1 : 0)
@@ -44,49 +43,141 @@ struct WelcomeArt: View {
     }
 }
 
-/// The full-screen welcome on a fresh open (LCH-01, LCH-02): the tiles fill in and the greeting fades in
-/// (0.25 seconds), it holds (0.55 seconds), then it fades away to Day view (0.2 seconds): 1 second in all.
-/// It covers the app from the first frame, and stays until Day view is ready.
+/// The full-screen welcome on a fresh open (LCH-01, LCH-02): a frosted screen, like Statistics and the
+/// Settings list, that rises from the bottom while the tiles fill in (0.35 seconds), holds (0.55 seconds),
+/// and is pulled down again to show Day view (0.3 seconds).
+///
+/// Until it covers the screen, only the background of Habits shows behind it. It stays up until Day view is
+/// ready, so the user never sees Day view move into place (LCH-04).
 struct WelcomeView: View {
     let greeting: String
     /// Whether Day view is in place behind the welcome.
     let ready: Bool
+    /// The radius of the window's corners.
+    let cornerRadius: CGFloat
+    /// Whether the welcome covers the top of the screen, where the clock is.
+    @Binding var isUp: Bool
     let finish: () -> Void
 
-    static let arrival = 0.25
-    static let hold = 0.55
-    static let departure = 0.2
+    static let arrival = 0.35
+    /// The screen tests hold it longer, for a screenshot.
+    static let hold = ProcessInfo.processInfo.arguments.contains("-longWelcome") ? 5 : 0.55
+    static let departure = 0.3
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var started = false
-    @State private var filled = false
+    /// How much of the screen the welcome covers, from 0 to 1.
+    @State private var cover = 0.0
+    /// Hides Day view until the welcome covers it.
+    @State private var showsCurtain = true
     @State private var held = false
+    @State private var leaving = false
 
     var body: some View {
-        WelcomeArt(greeting: greeting, filled: filled)
-            .wallpaperShade()
-            .textOnWallpaper()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemBackground).ignoresSafeArea())
-            .habitiBackground(.habits)
-            .contentShape(.rect)
-            // A tap skips it once Day view is ready.
-            .onTapGesture { if ready { finish() } }
-            // iOS can start Habiti in the background, for a reminder or the daily wallpaper, so the
-            // welcome waits until the app is on the screen for the first time (RV6).
-            .onChange(of: scenePhase, initial: true) { _, phase in
-                guard phase == .active, !started else { return }
-                started = true
-                withAnimation(.easeOut(duration: Self.arrival)) { filled = true }
-                Task {
-                    try? await Task.sleep(for: .seconds(Self.arrival + Self.hold))
-                    held = true
+        GeometryReader { geometry in
+            let frame = PagerFrame(
+                window: WindowSize(geometry).size, insets: geometry.safeAreaInsets, contentTop: 0, cornerRadius: cornerRadius
+            )
+            ZStack {
+                if showsCurtain {
+                    WelcomeBacking(level: .habits, frame: frame)
+                }
+                AnimatedValue(value: cover) { cover in
+                    WelcomePane(greeting: greeting, filled: started, frame: frame, cover: reduceMotion ? 1 : cover)
+                        .opacity(reduceMotion ? cover : 1)
                 }
             }
-            .onChange(of: ready && held) { _, done in
-                if done { finish() }
+        }
+        .contentShape(.rect)
+        // A tap skips it once Day view is ready.
+        .onTapGesture { if ready { leave() } }
+        // iOS can start Habiti in the background, for a reminder or the daily wallpaper, so the
+        // welcome waits until the app is on the screen for the first time (RV6).
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            guard phase == .active, !started else { return }
+            started = true
+            Task { await rise() }
+        }
+        .onChange(of: ready && held) { _, done in
+            if done { leave() }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("welcome")
+    }
+
+    private func rise() async {
+        withAnimation(.easeOut(duration: Self.arrival)) { cover = 1 }
+        try? await Task.sleep(for: .seconds(Self.arrival))
+        // A tap may have sent it away already.
+        if !leaving { isUp = true }
+        showsCurtain = false
+        try? await Task.sleep(for: .seconds(Self.hold))
+        held = true
+    }
+
+    private func leave() {
+        guard !leaving else { return }
+        leaving = true
+        showsCurtain = false
+        isUp = false
+        withAnimation(.easeIn(duration: Self.departure)) {
+            cover = 0
+        } completion: {
+            finish()
+        }
+    }
+}
+
+/// The welcome part of the way up the screen.
+private struct WelcomePane: View {
+    let greeting: String
+    let filled: Bool
+    let frame: PagerFrame
+    let cover: Double
+
+    var body: some View {
+        let y = frame.window.height * (1 - cover)
+        let shape = WindowShape(frame: frame)
+        // As with Statistics and Settings, nothing is left at the edges once it has arrived or gone.
+        let edge = min((1 - cover) * 8, cover * 16, 1)
+        WelcomeArt(greeting: greeting, filled: filled)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                // The wallpaper stays still while the screen slides over it (BG-08).
+                WelcomeBacking(level: .main, frame: frame)
+                    .offset(y: -y)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("welcome")
+            .clipShape(shape)
+            .background {
+                EdgeShadow(frame: frame)
+                    .opacity(edge)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                EdgeLine(shape: shape)
+                    .opacity(edge)
+            }
+            .offset(y: y)
+    }
+}
+
+/// The background of Habits or of the welcome, as large as the window: the wallpaper with its frosting
+/// (BG-09), or the colours of iOS.
+private struct WelcomeBacking: View {
+    let level: FrostDepth
+    let frame: PagerFrame
+
+    @Environment(Appearance.self) private var appearance
+
+    var body: some View {
+        Color(level == .habits ? .systemBackground : .systemGroupedBackground)
+            .overlay {
+                if appearance.showsWallpaper { WallpaperPicture(level: level, window: frame.window) }
+            }
+            .frame(width: frame.window.width, height: frame.window.height)
+            .offset(x: -frame.insets.leading, y: -frame.insets.top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .accessibilityHidden(true)
     }
 }

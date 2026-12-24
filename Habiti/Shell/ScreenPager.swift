@@ -251,7 +251,7 @@ struct PagerFrame: Equatable {
 }
 
 /// The outline of the window, drawn from a view that fills only its safe area.
-private struct WindowShape: Shape {
+struct WindowShape: Shape {
     let frame: PagerFrame
 
     func path(in rect: CGRect) -> Path {
@@ -394,7 +394,7 @@ private struct ScreenBacking: View {
 
 /// A thin line along the edge of a moving screen. Without a wallpaper, two screens can have the same
 /// colour, so the line is what shows the edge.
-private struct EdgeLine: View {
+struct EdgeLine: View {
     let shape: WindowShape
     @Environment(Appearance.self) private var appearance
 
@@ -410,7 +410,7 @@ private struct EdgeLine: View {
 
 /// The soft shadow around a moving screen. Its outline is given to iOS, which would otherwise work it out
 /// from the whole screen for every frame.
-private struct EdgeShadow: UIViewRepresentable {
+struct EdgeShadow: UIViewRepresentable {
     let frame: PagerFrame
 
     func makeUIView(context: Context) -> ShadowView {

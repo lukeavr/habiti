@@ -258,18 +258,27 @@ enum Wording {
         return String(localized: "Paused until \(date)")
     }
 
-    /// The milestone message: "30 days of Meditate.", "1 year of Meditate." (design 2.6).
-    static func milestone(_ value: Int, unit: StreakUnit, habit name: String) -> String {
-        switch unit {
-        case .days:
-            if let years = Milestones.years(value) {
-                return String(localized: "\(years) years of \(name).")
-            }
-            return String(localized: "\(value) days of \(name).")
-        case .weeks: return String(localized: "\(value) weeks of \(name).")
-        case .months: return String(localized: "\(value) months of \(name).")
-        case .occurrences: return String(localized: "\(value) in a row of \(name).")
-        }
+    /// The line under the count of a milestone: "of Meditate!" (MIL-01).
+    static func milestoneHabit(_ name: String) -> String {
+        String(localized: "of \(name)!")
+    }
+
+    /// The messages of the milestone celebration, which shows one at random (MIL-08).
+    static var milestoneCheers: [String] {
+        [
+            String(localized: "You're crushing it!"),
+            String(localized: "Look how far you've come!"),
+            String(localized: "Nothing can stop you now!"),
+            String(localized: "You're on a roll!"),
+            String(localized: "That's real dedication!"),
+            String(localized: "You make it look easy!"),
+            String(localized: "Showing up pays off!"),
+            String(localized: "What a streak!"),
+            String(localized: "Be proud of this one!"),
+            String(localized: "You're unstoppable!"),
+            String(localized: "Brilliant work, keep going!"),
+            String(localized: "One day at a time, and here you are!"),
+        ]
     }
 
     /// The last line of the perfect day celebration.

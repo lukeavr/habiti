@@ -1,7 +1,7 @@
 import XCTest
 
 /// Shortcuts triggers (SET-06), and the changes made with them: swipes that open nothing (NAV-12), quiet
-/// hours that keep their text (DV-11) and the Edit button (NAV-07).
+/// hours that ignore taps (DV-11) and the Edit button (NAV-07).
 final class TriggerTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -105,7 +105,7 @@ final class TriggerTests: XCTestCase {
     /// The lowest quiet hours on the screen.
     @MainActor
     private func quietHours(_ app: XCUIApplication) throws -> XCUIElement {
-        let all = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'"))
+        let all = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'"))
         return try XCTUnwrap(all.allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY < app.frame.height - 110 })
     }
 
@@ -116,18 +116,18 @@ final class TriggerTests: XCTestCase {
         let habits = element(app, "tab.habits"), statistics = element(app, "tab.statistics"), settings = element(app, "tab.settings")
 
         // Quiet hours on Habits.
-        let stretches = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).count
+        let stretches = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).count
         let quiet = try quietHours(app)
         let below = quiet.frame
         swipe(app, from: quiet, by: -0.15)
         XCTAssertTrue(habits.isSelected)
-        XCTAssertEqual(quiet.frame.height, below.height, accuracy: 1, "Opened by a swipe that was let go early")
+        XCTAssertEqual(quiet.frame.height, below.height, accuracy: 1, "Changed by a swipe that was let go early")
         swipe(app, from: quiet, by: -0.4)
         XCTAssertTrue(settings.isSelected)
         habits.tap()
         sleep(1)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).count, stretches)
-        XCTAssertEqual(quiet.frame.height, below.height, accuracy: 1, "Opened by a swipe")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'quiet hours'")).count, stretches)
+        XCTAssertEqual(quiet.frame.height, below.height, accuracy: 1, "Changed by a swipe")
 
         // A habit card and the timeframe menu on Statistics.
         statistics.tap()
@@ -203,22 +203,18 @@ final class TriggerTests: XCTestCase {
         tap(opens: true, "a tap after changing screen")
     }
 
-    /// M4-65.
+    /// M4-65: a tap on quiet hours does nothing.
     @MainActor
-    func testOpenedQuietHoursKeepTheirText() throws {
+    func testQuietHoursIgnoreTaps() throws {
         let app = launch(["-demoData"])
         let quiet = try quietHours(app)
-        let label = quiet.label
-        let count = app.buttons.matching(NSPredicate(format: "label == %@", label)).count
-        let height = quiet.frame.height
+        let label = quiet.label, frame = quiet.frame
         quiet.tap()
         sleep(1)
-        screenshot(app, "135 Quiet hours opened")
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", label)).count, count, "The text is still there")
-        XCTAssertLessThan(quiet.frame.height, height, "It has opened")
-        quiet.tap()
-        sleep(1)
-        XCTAssertEqual(quiet.frame.height, height, accuracy: 1, "It has closed")
+        screenshot(app, "135 Quiet hours tapped")
+        XCTAssertEqual(quiet.label, label)
+        XCTAssertEqual(quiet.frame.minY, frame.minY, accuracy: 1)
+        XCTAssertEqual(quiet.frame.height, frame.height, accuracy: 1)
     }
 
     /// M4-64.

@@ -128,6 +128,23 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertTrue(shown.contains { $0.contains("Match background") }, shown.joined(separator: " | "))
     }
 
+    /// LCH-01, M4-91: the welcome is frosted like Statistics, over a dark and a light wallpaper and without one, and
+    /// Day view is there once it has gone.
+    @MainActor
+    func testWelcome() throws {
+        for (name, background) in [("dark wallpaper", ["-darkWallpaper"]), ("light wallpaper", ["-sampleWallpaper"]), ("plain", [])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uiTesting", "-longHistory", "-longWelcome"] + background
+            app.launch()
+            XCTAssertTrue(element(app, "greeting").waitForExistence(timeout: 20), name)
+            sleep(2)
+            screenshot(app, "160 Welcome, \(name)")
+            XCTAssertTrue(element(app, "welcome").waitForNonExistence(timeout: 20), name)
+            XCTAssertTrue(element(app, "day.header.today").waitForExistence(timeout: 20), name)
+            screenshot(app, "161 After the welcome, \(name)")
+        }
+    }
+
     /// PRF-06: the last habit of the day brings the perfect day celebration, after the streak milestone that
     /// the same tap reaches.
     @MainActor
@@ -136,6 +153,11 @@ final class M4aPolishTests: XCTestCase {
         element(app, "row.Milestone test").tap()
         let next = app.buttons["celebration.continue"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        // MIL-01, MIL-08, MIL-09: the count with the habit's name, a message and the next milestone.
+        XCTAssertEqual(element(app, "celebration.title").label, "7 days of Milestone test!")
+        XCTAssertFalse(element(app, "celebration.cheer").label.isEmpty)
+        XCTAssertTrue(element(app, "celebration.next").label.contains("30 days"), element(app, "celebration.next").label)
+        sleep(1)
         screenshot(app, "140 Streak milestone")
         next.tap()
         XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
