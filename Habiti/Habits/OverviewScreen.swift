@@ -163,6 +163,7 @@ private struct OverviewList: View {
                     places.visible = visible
                     updateInView()
                 }
+                .modifier(ScrollTicks())
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentSize.height > geometry.containerSize.height && geometry.contentOffset.y + geometry.contentInsets.top < 1
                 } action: { _, atStart in
@@ -215,6 +216,7 @@ private struct DayCallout: ViewModifier {
                         .padding(.vertical, 12)
                         .presentationCompactAdaptation(.popover)
                         .accessibilityIdentifier("day.callout")
+                        .onCard()
                 }
                 .onChange(of: shown) { _, isShown in
                     if isShown { store.feedback.play(.selection, settings: settings) }
@@ -253,11 +255,11 @@ private struct WeekBars: View {
                         HStack {
                             Text(Wording.shortDate(day))
                             Spacer(minLength: 8)
-                            Text(score(overview)).foregroundStyle(Color.habitiSecondary)
+                            Text(score(overview)).foregroundStyle(Color.habitiOnWallpaper)
                         }
                         VStack(alignment: .leading) {
                             Text(Wording.shortDate(day))
-                            Text(score(overview)).foregroundStyle(Color.habitiSecondary)
+                            Text(score(overview)).foregroundStyle(Color.habitiOnWallpaper)
                         }
                     }
                     .font(.body.weight(day == today ? .bold : .regular))
@@ -287,7 +289,8 @@ private struct WeekBars: View {
                         bar(overview)
                         Text(Wording.weekdayLetter(day.weekday))
                             .font(.footnote.weight(day == today ? .bold : .medium))
-                            .foregroundStyle(day == today ? Color.primary : Color.habitiSecondary)
+                            .foregroundStyle(day == today ? Color.primary : Color.habitiOnWallpaper)
+                            .wallpaperShade()
                     }
                     .frame(maxWidth: .infinity)
                     .modifier(DayCallout(overview: overview, today: today))
@@ -295,7 +298,8 @@ private struct WeekBars: View {
             }
             Text(Wording.dayRange(start...start.adding(days: 6)))
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(Color.habitiSecondary)
+                .foregroundStyle(Color.habitiOnWallpaper)
+                .wallpaperShade()
         }
     }
 
@@ -359,7 +363,8 @@ struct WeekdayLetters: View {
             ForEach(Wording.orderedWeekdays, id: \.self) { weekday in
                 Text(Wording.weekdayLetter(weekday))
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.habitiSecondary)
+                    .foregroundStyle(Color.habitiOnWallpaper)
+                    .wallpaperShade()
                     .frame(maxWidth: .infinity)
             }
         }
@@ -380,6 +385,7 @@ private struct MonthHeatMap: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(month.label)
                 .font(.headline)
+                .wallpaperShade()
                 .accessibilityAddTraits(.isHeader)
             WeekdayLetters()
             MonthGrid(month: month) { day in
@@ -388,7 +394,8 @@ private struct MonthHeatMap: View {
             if nothingDue {
                 Text("No habits were due in this period.")
                     .font(.footnote)
-                    .foregroundStyle(Color.habitiSecondary)
+                    .foregroundStyle(Color.habitiOnWallpaper)
+                    .wallpaperShade()
             }
         }
     }
@@ -463,7 +470,8 @@ private struct YearHeatMap: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(month.shortTitle)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.habitiSecondary)
+                .foregroundStyle(Color.habitiOnWallpaper)
+                .wallpaperShade()
             // A single drawing for each month: 365 separate views would make scrolling slow.
             MiniMonth(month: month, today: today, colours: colours(month)) { day in
                 shell.openDay(day)

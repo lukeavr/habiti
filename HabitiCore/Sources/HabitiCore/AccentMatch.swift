@@ -37,17 +37,26 @@ public struct RGBColor: Sendable, Hashable, Codable {
 
     /// This colour, made just dark enough (or light enough, on a dark background) for small text on
     /// `background` (NAV-08). A colour that is already readable is returned unchanged.
-    public func readable(on background: RGBColor, contrast least: Double = 4.5) -> RGBColor {
-        guard contrast(with: background) < least else { return self }
+    ///
+    /// - Parameter text: The colour of the other text there, black or white. This colour then goes the same
+    ///   way, and is `text` itself where no shade of it is readable. Nil for whichever is easier to read.
+    public func readable(on background: RGBColor, besides text: RGBColor? = nil, contrast least: Double = 4.5) -> RGBColor {
+        let easier: RGBColor = RGBColor.black.contrast(with: background) >= RGBColor.white.contrast(with: background) ? .black : .white
+        let end = text ?? easier
+        let darker = end.luminance < 0.5
+        func isReadable(_ colour: RGBColor) -> Bool {
+            let isOnItsSide = text == nil || (colour.luminance < background.luminance) == darker
+            return isOnItsSide && colour.contrast(with: background) >= least
+        }
+        guard !isReadable(self) else { return self }
         let own = oklch
-        let darker = RGBColor.black.contrast(with: background) >= RGBColor.white.contrast(with: background)
         var lightness = own.lightness
         while lightness > 0 && lightness < 1 {
             lightness += darker ? -0.01 : 0.01
             let colour = RGBColor(lightness: min(max(lightness, 0), 1), chroma: own.chroma, hue: own.hue)
-            if colour.contrast(with: background) >= least { return colour }
+            if isReadable(colour) { return colour }
         }
-        return darker ? .black : .white
+        return end
     }
 
     /// This colour drawn over `background` at `opacity`.
@@ -239,6 +248,101 @@ public enum FrostLevel: String, Sendable, Hashable, Codable, CaseIterable {
     }
 }
 
+extension FrostLevel {
+    /// The tint of the clear frosting on Habits, which looks like the panel of an open app folder (BG-09).
+    var clearTint: Double {
+        switch self {
+        case .light: return 0.06
+        case .standard: return 0.1
+        case .strong: return 0.18
+        }
+    }
+
+    /// The blur of the clear frosting, as a share of the image's shorter side.
+    public var clearBlurShare: Double {
+        switch self {
+        case .light: return 0.006
+        case .standard: return 0.01
+        case .strong: return 0.02
+        }
+    }
+}
+
+/// The clear frosting behind Habits (BG-09) and how text stays readable on it (BG-10).
+///
+/// The image is hardly blurred, so its light and dark parts stay. The frosting isn't made stronger for the
+/// sake of the text. Instead the text is white or black, with a soft shade behind it, and the cards become
+/// a little more solid.
+public struct ClearFrost: Sendable, Hashable, Codable {
+    /// White over the image in Light mode, black in Dark mode.
+    public var lightTint: Double
+    public var darkTint: Double
+    /// Whether text that sits on the wallpaper is white in Light mode too, as on the Home Screen. In Dark
+    /// mode it always is.
+    public var whiteText: Bool
+    /// The usual colour of the tinted image, for the accent line under the heading.
+    public var lightBackground: RGBColor
+    public var darkBackground: RGBColor
+    /// How strong the shade behind text has to be over the hardest part of the image.
+    public var lightShade: Double
+    public var darkShade: Double
+    /// The opacity of the cards.
+    public var lightCardOpacity: Double
+    public var darkCardOpacity: Double
+
+    /// The strength of small text on the wallpaper.
+    public static let textOpacity = 0.9
+    /// An image lighter than this on average gets black text in Light mode. Around here black and white are
+    /// equally easy to read.
+    static let lightestForWhiteText = 0.2
+
+    /// - Parameters:
+    ///   - plan: The stronger frosting of Statistics and Settings. The accent and the text on cards are
+    ///     chosen for its cards, so the cards on Habits are made at least as light, or as dark, as those.
+    init(pixels: [RGBColor], width: Int, level: FrostLevel, plan: FrostPlan) {
+        // Smaller parts than for the strong blur, because this one leaves more of the image.
+        let blocks = FrostPlan.blocks(pixels, width: width, across: 32)
+        let darkest = blocks.min { $0.luminance < $1.luminance } ?? .white
+        let lightest = blocks.max { $0.luminance < $1.luminance } ?? .black
+        let usual = FrostPlan.average(blocks)
+
+        whiteText = usual.luminance < Self.lightestForWhiteText
+        lightTint = level.clearTint
+        // Dark mode dims a light wallpaper, so that white text suits it.
+        var dim = level.clearTint
+        while dim < plan.darkTint, RGBColor.white.contrast(with: RGBColor.black.over(usual, opacity: dim)) < FrostPlan.textContrast { dim += 0.01 }
+        darkTint = min(dim, max(plan.darkTint, level.clearTint))
+        lightBackground = RGBColor.white.over(usual, opacity: lightTint)
+        darkBackground = RGBColor.black.over(usual, opacity: darkTint)
+
+        lightShade = Self.shade(behind: whiteText ? .white : .black, over: .white.over(whiteText ? lightest : darkest, opacity: lightTint))
+        darkShade = Self.shade(behind: .white, over: .black.over(lightest, opacity: darkTint))
+
+        let hardLight = RGBColor.white.over(darkest, opacity: lightTint), hardDark = RGBColor.black.over(lightest, opacity: darkTint)
+        lightCardOpacity = Self.opacity { RGBColor.white.over(hardLight, opacity: $0).luminance >= plan.lightCard.luminance }
+        darkCardOpacity = Self.opacity { FrostPlan.darkCardColor.over(hardDark, opacity: $0).luminance <= plan.darkCard.luminance }
+    }
+
+    /// The opacity of a black shade behind white text, or of a white one behind black text, that makes the
+    /// text readable.
+    static func shade(behind text: RGBColor, over background: RGBColor) -> Double {
+        let shade: RGBColor = text == .white ? .black : .white
+        var opacity = 0.0
+        while opacity < 0.9 {
+            let under = shade.over(background, opacity: opacity)
+            if text.over(under, opacity: textOpacity).contrast(with: under) >= FrostPlan.textContrast { break }
+            opacity += 0.02
+        }
+        return opacity
+    }
+
+    private static func opacity(_ isEnough: (Double) -> Bool) -> Double {
+        var opacity = FrostPlan.cardOpacity
+        while opacity < 0.96, !isEnough(opacity) { opacity += 0.01 }
+        return opacity
+    }
+}
+
 /// The tint over the frosted image: white in Light mode and black in Dark mode, just strong enough
 /// to keep text readable over the image's hardest part (spec 4.18, "The frosted look").
 public struct FrostPlan: Sendable, Hashable, Codable {
@@ -248,6 +352,8 @@ public struct FrostPlan: Sendable, Hashable, Codable {
     /// has to stand out from.
     public var lightCard: RGBColor
     public var darkCard: RGBColor
+    /// The clearer frosting behind Habits. Nil for an image that was saved before it existed.
+    public var clear: ClearFrost?
 
     /// The least contrast for text over the frosted image. Secondary text is drawn at three quarters
     /// strength over it, instead of iOS's paler grey, and has to reach this too.
@@ -261,13 +367,15 @@ public struct FrostPlan: Sendable, Hashable, Codable {
     /// - Parameters:
     ///   - pixels: The image shrunk to `width` pixels across, row by row.
     public init(pixels: [RGBColor], width: Int, level: FrostLevel) {
-        let blocks = Self.blocks(pixels, width: width)
+        let blocks = Self.blocks(pixels, width: width, across: 8)
         let darkest = blocks.min { $0.luminance < $1.luminance } ?? .white
         let lightest = blocks.max { $0.luminance < $1.luminance } ?? .black
         lightTint = Self.tint(.white, over: darkest, text: .black, from: level.baseTint)
         darkTint = Self.tint(.black, over: lightest, text: .white, from: level.baseTint)
         lightCard = RGBColor.white.over(RGBColor.white.over(darkest, opacity: lightTint), opacity: Self.cardOpacity)
         darkCard = Self.darkCardColor.over(RGBColor.black.over(lightest, opacity: darkTint), opacity: Self.cardOpacity)
+        clear = nil
+        clear = ClearFrost(pixels: pixels, width: width, level: level, plan: self)
     }
 
     /// The hardest part of the tinted image to read dark text on in Light mode, and light text on in
@@ -294,11 +402,16 @@ public struct FrostPlan: Sendable, Hashable, Codable {
         return opacity
     }
 
-    /// Averages the image in an 8 × 8 grid, which is about what the blur leaves.
-    private static func blocks(_ pixels: [RGBColor], width: Int) -> [RGBColor] {
+    static func average(_ colours: [RGBColor]) -> RGBColor {
+        let sum = colours.reduce(into: SIMD3<Double>.zero) { $0 += SIMD3($1.red, $1.green, $1.blue) } / Double(max(colours.count, 1))
+        return RGBColor(red: sum.x, green: sum.y, blue: sum.z)
+    }
+
+    /// Averages the image in a grid. 8 × 8 is about what the strong blur leaves.
+    static func blocks(_ pixels: [RGBColor], width: Int, across: Int) -> [RGBColor] {
         guard width > 0, pixels.count >= width else { return pixels }
         let height = pixels.count / width
-        let columns = min(8, width), rows = min(8, height)
+        let columns = min(across, width), rows = min(across, height)
         return (0..<rows).flatMap { row in
             (0..<columns).map { column -> RGBColor in
                 var sum = SIMD3<Double>.zero

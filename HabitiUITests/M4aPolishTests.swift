@@ -29,11 +29,19 @@ final class M4aPolishTests: XCTestCase {
         add(attachment)
     }
 
+    /// Where the top bar ends. The "Reminders are off" banner is part of it, and on a slow simulator iOS only says
+    /// after some seconds that the banner has to show.
+    @MainActor
+    private func topBarEnd(_ app: XCUIApplication) -> CGFloat {
+        let banner = element(app, "banner.reminders")
+        return (banner.exists ? banner : element(app, "habits.period")).frame.maxY
+    }
+
     /// A slow drag that stops before the finger lifts, so the list or the screens don't carry on.
     @MainActor
-    private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector, hold: TimeInterval = 0.3) {
+    private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector, hold: TimeInterval = 0.3, speed: CGFloat = 400) {
         app.coordinate(withNormalizedOffset: start)
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: end), withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: hold)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: end), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
     }
 
     /// DV-01, M4-19: "Wed, 23 Dec" on the screen, and the full date for VoiceOver.
@@ -52,8 +60,8 @@ final class M4aPolishTests: XCTestCase {
         continueAfterFailure = true
         let app = launch(["-longHistory", "-onlySnapping"])
         let line = element(app, "day.line.today")
-        let picker = element(app, "habits.period")
-        func gap() -> CGFloat { line.frame.minY - picker.frame.maxY }
+        _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
+        func gap() -> CGFloat { line.frame.minY - topBarEnd(app) }
         /// Drags the list slowly enough that it doesn't glide on afterwards.
         func pull(from start: CGFloat, to end: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: start))
@@ -71,6 +79,42 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "111 Stopped between lines")
     }
 
+    /// HAP-06, HAP-07: ticks while a finger scrolls each view, one tap on a date line, and none for a jump.
+    @MainActor
+    func testScrollHaptics() throws {
+        continueAfterFailure = true
+        let app = launch(["-longHistory", "-countHaptics"])
+        let label = element(app, "hapticCount")
+        func count() -> [Int] { label.label.split(separator: " ").compactMap { Int($0) } }
+        func pull(from start: CGFloat, to end: CGFloat, speed: CGFloat = 400) {
+            drag(app, from: CGVector(dx: 0.95, dy: start), to: CGVector(dx: 0.95, dy: end), hold: 0.6, speed: speed)
+            sleep(2)
+        }
+        _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
+        XCTAssertEqual(count(), [0, 0], "Opening is silent")
+        // Slowly: a busy simulator can miss the hold at the end, and a quicker drag then glides past the line.
+        pull(from: 0.5, to: 0.55, speed: 60)
+        let tapped = count()
+        screenshot(app, "150 Back on the Today line")
+        XCTAssertEqual(tapped.last, 1, "Back on the Today line, then \(count())")
+        pull(from: 0.4, to: 0.75)
+        let day = count()
+        XCTAssertGreaterThan(day[0], 2)
+        XCTAssertLessThan(day[0], 12)
+        XCTAssertEqual(day[1], 1, "Far from every line there is no tap")
+        element(app, "tab.habits").tap()
+        sleep(2)
+        XCTAssertEqual(count(), day, "Going back to today is silent")
+        for view in ["Week", "Month", "Year"] {
+            app.segmentedControls["habits.period"].firstMatch.buttons[view].tap()
+            sleep(1)
+            let before = count()
+            pull(from: 0.4, to: 0.75)
+            XCTAssertGreaterThan(count()[0], before[0], view)
+            XCTAssertEqual(count()[1], 1, view)
+        }
+    }
+
     /// MBG-06: the background and the accent change while the Settings list is off the screen, and its
     /// Appearance row still names the right accent.
     @MainActor
@@ -82,6 +126,74 @@ final class M4aPolishTests: XCTestCase {
         sleep(1)
         let shown = [row.label, row.value as? String ?? ""] + row.descendants(matching: .staticText).allElementsBoundByIndex.map(\.label)
         XCTAssertTrue(shown.contains { $0.contains("Match background") }, shown.joined(separator: " | "))
+    }
+
+    /// PRF-06: the last habit of the day brings the perfect day celebration, after the streak milestone that
+    /// the same tap reaches.
+    @MainActor
+    func testPerfectDay() throws {
+        let app = launch(["-milestoneHabit"])
+        element(app, "row.Milestone test").tap()
+        let next = app.buttons["celebration.continue"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        screenshot(app, "140 Streak milestone")
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        screenshot(app, "141 Perfect day")
+        app.buttons["celebration.continue"].firstMatch.tap()
+        XCTAssertTrue(element(app, "celebration").waitForNonExistence(timeout: 5))
+        // Undone and done again, both come back (MIL-06, PRF-06).
+        element(app, "row.Milestone test").tap()
+        sleep(1)
+        XCTAssertFalse(element(app, "celebration").exists)
+        element(app, "row.Milestone test").tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Perfect day"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.
+    @MainActor
+    func testDarkWallpaper() throws {
+        let app = launch(["-longHistory", "-darkWallpaper"])
+        sleep(2)
+        screenshot(app, "116 Dark wallpaper, Day")
+        for view in ["Week", "Month", "Year"] {
+            app.segmentedControls["habits.period"].firstMatch.buttons[view].tap()
+            sleep(1)
+            screenshot(app, "117 Dark wallpaper, " + view)
+        }
+        app.segmentedControls["habits.period"].firstMatch.buttons["Day"].tap()
+        sleep(1)
+        app.buttons["addHabit"].firstMatch.tap()
+        sleep(1)
+        screenshot(app, "118 Dark wallpaper, New habit")
+        element(app, "editor.cancel").tap()
+        sleep(1)
+        element(app, "tab.statistics").tap()
+        sleep(2)
+        screenshot(app, "119 Dark wallpaper, Statistics")
+        element(app, "tab.settings").tap()
+        sleep(1)
+        screenshot(app, "119 Dark wallpaper, Settings")
+        // NAV-13: the corners that iOS gives, and NAV-15: the frames of a swipe.
+        element(app, "settings.about").tap()
+        let build = element(app, "about.build")
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        for _ in 0..<7 { build.tap() }
+        let meter = app.switches["lab.swipeMeter"].firstMatch
+        XCTAssertTrue(meter.waitForExistence(timeout: 5) || { app.swipeUp(); return meter.exists }())
+        for _ in 0..<5 where !meter.isHittable { app.swipeUp() }
+        meter.switches.firstMatch.tap()
+        sleep(1)
+        screenshot(app, "119 Dark wallpaper, Feedback lab")
+        element(app, "tab.habits").tap()
+        sleep(1)
+        screenshot(app, "119 Frames of a swipe")
+        sleep(3)
+        screenshot(app, "119 The clock after a swipe")
+        XCTAssertTrue(element(app, "swipeMeter").label.contains("frames"))
     }
 
     /// BG-08, M4-41: half swipes, swipes past the ends, and Settings pages, over the wallpaper. The Test

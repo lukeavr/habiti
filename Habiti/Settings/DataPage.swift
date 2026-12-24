@@ -201,5 +201,21 @@ enum SampleWallpaper {
             context.cgContext.fillEllipse(in: CGRect(x: -200, y: 750, width: 700, height: 700))
         }
     }
+
+    /// A dark one with small detail, like a photo of the sea at night, for the white text on Habits (BG-10).
+    @MainActor static func darkData() -> Data {
+        let size = CGSize(width: 600, height: 1300)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.9) { context in
+            UIColor(red: 0.04, green: 0.12, blue: 0.20, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.10, green: 0.32, blue: 0.42, alpha: 1).setFill()
+            for wave in 0..<26 {
+                let x = CGFloat(wave * 137 % 520) - 60
+                context.cgContext.fillEllipse(in: CGRect(x: x, y: CGFloat(wave) * 50, width: 260, height: 22))
+            }
+        }
+    }
 }
 #endif

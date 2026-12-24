@@ -272,6 +272,11 @@ enum Wording {
         }
     }
 
+    /// The last line of the perfect day celebration.
+    static func habitsDone(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 habit done") : String(localized: "\(count) habits done")
+    }
+
     /// The unit word under the big number in the celebration: "days" (spec Figure 6).
     static func streakUnitWord(_ value: Int, unit: StreakUnit) -> String {
         switch unit {

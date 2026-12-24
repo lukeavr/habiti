@@ -14,6 +14,8 @@ struct ScreenHeading<Accessory: View>: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Appearance.self) private var appearance
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.cardScheme) private var cardScheme
 
     var body: some View {
         // At accessibility sizes the heading may take two lines (ACC-01). The space for both is always
@@ -46,7 +48,7 @@ struct ScreenHeading<Accessory: View>: View {
             if let summary {
                 Text(summary)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(appearance.textAccent)
+                    .foregroundStyle(appearance.textAccent(cardScheme ?? colorScheme))
                     .lineLimit(1, reservesSpace: true)
                     .minimumScaleFactor(0.6)
                     .accessibilityHidden(summary.isEmpty)

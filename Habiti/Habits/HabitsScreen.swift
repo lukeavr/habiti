@@ -40,13 +40,14 @@ struct HabitsScreen: View {
                 }
             }
             .clearsTabBar()
-            .habitiBackground()
+            .habitiBackground(.habits)
             // The top bar: a segmented picker, which iOS draws as a glass capsule with a sliding
             // thumb. Content scrolling underneath gets the scroll edge effect (spec 2.2).
             .safeAreaBar(edge: .top) {
                 VStack(spacing: 0) {
                     // NAV-08: the heading and the picker stay where they are in every view.
                     HabitsHeading()
+                        .wallpaperShade()
                     Picker("View", selection: $shell.period) {
                         ForEach(HabitsPeriod.allCases) { period in
                             Text(period.title).tag(period)
@@ -58,6 +59,7 @@ struct HabitsScreen: View {
                     .accessibilityIdentifier("habits.period")
                     if let holiday = store.holiday, holiday.startDay <= store.today.number {
                         HolidayBanner(until: LocalDay(number: holiday.endDay ?? holiday.startDay))
+                            .onCard()
                             .padding(.horizontal, 16)
                             .padding(.bottom, 8)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -66,6 +68,7 @@ struct HabitsScreen: View {
                         RemindersOffBanner(permission: reminders.permission) {
                             withAnimation(.snappy) { remindersBannerDismissed = true }
                         }
+                        .onCard()
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -78,6 +81,8 @@ struct HabitsScreen: View {
                     shell.swipeArbiter.rowsTop = bottom
                 }
             }
+            // White text over a dark wallpaper, for everything but the cards (BG-10).
+            .textOnWallpaper()
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: HabitRoute.self) { route in
                 HabitDetailScreen(habitID: route.habitID)

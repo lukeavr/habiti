@@ -76,7 +76,7 @@ struct IconPicker: View {
                 }
             }
         }
-        .habitiBackground(list: true, grouped: true)
+        .habitiBackground(.page, grouped: true)
         .navigationTitle("Icon")
         .navigationBarTitleDisplayMode(.inline)
     }

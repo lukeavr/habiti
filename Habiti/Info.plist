@@ -4,6 +4,9 @@
 <!-- Keys that Xcode's generated Info.plist can't set. Xcode adds the rest (GENERATE_INFOPLIST_FILE).
      Background refresh tops up reminders when the app hasn't been opened for a while (NTF-02). -->
 <dict>
+	<!-- Lets swipes between the screens run at 120 frames a second on an iPhone Pro (NAV-15). -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<!-- The links from the widgets to the screens of the app. -->
 	<key>CFBundleURLTypes</key>
 	<array>

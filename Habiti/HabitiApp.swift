@@ -18,7 +18,7 @@ final class AppEnvironment {
     let widgets: WidgetWriter
 
     static let refreshTaskID = "io.github.lukeavr.habiti.refresh"
-    private static let milestoneBaseline = "milestones.baselineDone"
+    private static let milestoneBaseline = "milestones.baselineDone.hundreds"
 
     private init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -36,7 +36,7 @@ final class AppEnvironment {
             let folder = URL.temporaryDirectory.appending(path: "UITestBackground", directoryHint: .isDirectory)
             try? FileManager.default.removeItem(at: folder)
             // iOS shows a notice when the icon follows the sample wallpaper, which would be in the way.
-            appearance = Appearance(defaults: defaults, directory: folder, changesIcon: !arguments.contains("-sampleWallpaper"))
+            appearance = Appearance(defaults: defaults, directory: folder, changesIcon: !arguments.contains("-sampleWallpaper") && !arguments.contains("-darkWallpaper"))
         } else {
             appearance = Appearance(defaults: defaults)
         }
@@ -56,11 +56,11 @@ final class AppEnvironment {
             store.loadLongHistory()
         }
         #if DEBUG
-        if arguments.contains("-sampleWallpaper") {
+        if arguments.contains("-sampleWallpaper") || arguments.contains("-darkWallpaper") {
             let appearance = appearance
             Task { @MainActor in
                 appearance.useWallpaper(true)
-                try? await appearance.setBackground(SampleWallpaper.data())
+                try? await appearance.setBackground(arguments.contains("-darkWallpaper") ? SampleWallpaper.darkData() : SampleWallpaper.data())
                 appearance.chooseMatchBackground()
                 if arguments.contains("-missedWallpaper") {
                     appearance.pretendDailyUpdate(since: Date(timeIntervalSinceNow: -4 * 24 * 60 * 60))
@@ -81,7 +81,8 @@ final class AppEnvironment {
         }
 
         // Streaks from before milestones were tracked (M1 data) are recorded without a
-        // celebration, so the first M2 launch doesn't celebrate old milestones.
+        // celebration, so the first M2 launch doesn't celebrate old milestones. The same happens once
+        // for the milestones added later, every 100 days (MIL-07).
         if !defaults.bool(forKey: Self.milestoneBaseline) {
             store.checkMilestones(silently: true)
             defaults.set(true, forKey: Self.milestoneBaseline)

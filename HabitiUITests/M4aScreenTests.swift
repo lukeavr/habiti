@@ -181,6 +181,12 @@ final class M4aScreenTests: XCTestCase {
         teeth.tap()
         sleep(1)
         XCTAssertTrue(teeth.label.contains("2 of 2 minutes"), teeth.label)
+        // It is the only habit due today, so the day is perfect (PRF-06).
+        let next = app.buttons["celebration.continue"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        sleep(2)
+        next.tap()
+        XCTAssertTrue(element(app, "celebration").waitForNonExistence(timeout: 5))
         teeth.tap()
         sleep(1)
         XCTAssertTrue(teeth.label.contains("1 of 2 minutes"), teeth.label)
