@@ -231,11 +231,11 @@ struct RootView: View {
                 addButtonLayer(in: geometry)
             }
             .background {
-                if PaneTrial.number != 6 { CornerProbe { motion.cornerRadius = $0 }
+                CornerProbe { motion.cornerRadius = $0 }
                     .ignoresSafeArea()
-                    .accessibilityHidden(true) }
-                if PaneTrial.number != 7 { ClockColour(isWhite: hasWhiteClock)
-                    .accessibilityHidden(true) }
+                    .accessibilityHidden(true)
+                ClockColour(isWhite: hasWhiteClock)
+                    .accessibilityHidden(true)
             }
             .overlay(alignment: .top) { SwipeMeterLabel(meter: motion.meter) }
             #if DEBUG
