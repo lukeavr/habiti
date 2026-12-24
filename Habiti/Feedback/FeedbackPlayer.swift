@@ -13,7 +13,7 @@ enum FeedbackKind: Equatable {
     case undo
     /// The warning pattern when a habit is deleted.
     case warning
-    /// A light tick while a list scrolls (HAP-06).
+    /// A tick while a list scrolls (HAP-06).
     case scrollTick
     /// A faint tap when Day view settles on a date line (HAP-07).
     case snap
@@ -46,8 +46,8 @@ final class FeedbackPlayer: FeedbackPlaying {
     private let selection = UIImpactFeedbackGenerator(style: .medium)
     private let softImpact = UIImpactFeedbackGenerator(style: .soft)
     private let notification = UINotificationFeedbackGenerator()
-    /// Lighter than every other haptic, because it repeats.
-    private let scrollTick = UIImpactFeedbackGenerator(style: .light)
+    /// A little lighter than a change of screen, because it repeats.
+    private let scrollTick = UIImpactFeedbackGenerator(style: .medium)
 
     /// Whether this device has a Taptic Engine. iPads don't (spec 4.17 hides the switch there).
     let supportsHaptics = CHHapticEngine.capabilitiesForHardware().supportsHaptics
@@ -104,7 +104,7 @@ final class FeedbackPlayer: FeedbackPlaying {
             ScrollHapticCount.shared.ticks += 1
             #endif
             guard settings.hapticsOn else { return }
-            scrollTick.impactOccurred(intensity: 0.4)
+            scrollTick.impactOccurred(intensity: 0.6)
             // Keeps the Taptic Engine awake for the next one.
             scrollTick.prepare()
         case .snap:

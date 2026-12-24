@@ -2,7 +2,7 @@ import HabitiCore
 import QuartzCore
 import SwiftUI
 
-/// Light ticks while the user scrolls Day, Week, Month or Year view, also while the list glides on afterwards
+/// Ticks while the user scrolls Day, Week, Month or Year view, also while the list glides on afterwards
 /// (HAP-06). Jumps, such as the Today button, are silent.
 struct ScrollTicks: ViewModifier {
     @Environment(HabitStore.self) private var store
