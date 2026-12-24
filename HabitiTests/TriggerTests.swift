@@ -121,4 +121,18 @@ struct TriggerTests {
         complete(try #require(other.habit(id: walk.id)), in: other)
         #expect(sent.texts.isEmpty)
     }
+
+    /// TRG-06: iOS seems to run an automation with a title filter for a notification without a title.
+    @Test func remindersHaveATitle() throws {
+        let (store, _) = try make()
+        let read = add("Read", to: store)
+        let scheduler = ReminderScheduler()
+        func title(_ kind: PlannedReminder.Kind) -> String? {
+            let reminder = PlannedReminder(id: "test", kind: kind, fireAt: .now)
+            return scheduler.makeRequest(reminder, habits: [read.id: read], settings: store.settings)?.content.title
+        }
+        let time = try #require(WallClockTime(hour: 8, minute: 0))
+        #expect(title(.slot(habitID: read.id, day: store.today, time: time)) == "Time to Read.")
+        #expect(title(.summary(day: store.today, left: 2, habitIDs: [read.id])) == "2 habits left today.")
+    }
 }
