@@ -325,13 +325,28 @@ private struct HabitsBar: ViewModifier {
             .background {
                 if appearance.showsWallpaper {
                     HabitFrost(shape: Rectangle(), tint: .habitiAccent)
-                        // On iPad the screen starts below the tab bar (IPD-01), and this goes on behind it.
-                        .padding(.top, -150)
                         .ignoresSafeArea(edges: [.top, .horizontal])
                         .accessibilityHidden(true)
                 }
             }
             .onCard()
+    }
+}
+
+/// On iPad the screens start below the tab bar (IPD-01), and iOS cuts the top bar off there. This is the rest of
+/// its frosting, up to the top of the screen.
+struct HabitsBarTop: View {
+    static let height: CGFloat = 150
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        if appearance.showsWallpaper && horizontalSizeClass == .regular {
+            HabitFrost(shape: Rectangle(), tint: .habitiAccent)
+                .frame(height: Self.height)
+                .offset(y: -Self.height)
+                .accessibilityHidden(true)
+        }
     }
 }
 

@@ -86,6 +86,9 @@ struct HabitsScreen: View {
                 HabitDetailScreen(habitID: route.habitID)
             }
         }
+        .background(alignment: .top) {
+            if shell.habitsPath.isEmpty { HabitsBarTop() }
+        }
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
                 UndoToastView(toast: toast)
