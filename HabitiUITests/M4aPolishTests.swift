@@ -53,30 +53,104 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "110 Short date")
     }
 
-    /// DV-16, M4-46: a line close to the top bar settles under it, and a stop elsewhere stays. The scrolling
-    /// has to stop there by itself, so the check afterwards is switched off.
+    /// The identifier of an earlier day's row.
+    private func pastDay(_ daysAgo: Int) -> String {
+        let day = Calendar.current.date(byAdding: .day, value: -daysAgo, to: .now)!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        return String(format: "day.past.%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    /// Moves the list by about this many points, slowly enough that it doesn't glide on afterwards. A positive
+    /// number shows earlier days.
+    @MainActor
+    private func scroll(_ app: XCUIApplication, by distance: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: distance > 0 ? 0.35 : 0.75))
+        // The first 10 points only tell the app that this is a scroll.
+        let end = start.withOffset(CGVector(dx: 0, dy: distance + (distance > 0 ? 10 : -10)))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(80), thenHoldForDuration: 1)
+        sleep(2)
+    }
+
+    /// DV-16, M4-46: the list settles with the nearest day under the top bar, today or the row of an earlier day.
+    /// The scrolling has to stop there by itself, so the check afterwards is switched off.
     @MainActor
     func testSnapsToDateLines() throws {
         continueAfterFailure = true
         let app = launch(["-longHistory", "-onlySnapping"])
         let line = element(app, "day.line.today")
         _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
-        func gap() -> CGFloat { line.frame.minY - topBarEnd(app) }
-        /// Drags the list slowly enough that it doesn't glide on afterwards.
-        func pull(from start: CGFloat, to end: CGFloat) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: start))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: end)),
-                       withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 1)
-            sleep(2)
-        }
-        let resting = gap()
-        pull(from: 0.5, to: 0.55)
-        XCTAssertEqual(gap(), resting, accuracy: 1, "Pulled down a little, the list comes back to today")
-        pull(from: 0.6, to: 0.55)
-        XCTAssertEqual(gap(), resting, accuracy: 1, "Pushed up a little, too")
-        pull(from: 0.4, to: 0.62)
-        XCTAssertGreaterThan(gap(), resting + 100, "Far from every line it stays where the finger left it")
-        screenshot(app, "111 Stopped between lines")
+        let top = topBarEnd(app)
+        let resting = line.frame.minY - top
+        scroll(app, by: 15)
+        XCTAssertEqual(line.frame.minY - top, resting, accuracy: 1, "Pulled down a little, the list comes back to today")
+        scroll(app, by: -30)
+        XCTAssertEqual(line.frame.minY - top, resting, accuracy: 1, "Pushed up a little, too")
+        // Closed rows are close together, so it always stops on one of them.
+        scroll(app, by: 190)
+        let gaps = (2...5).map { element(app, pastDay($0)) }.filter(\.exists).map { abs($0.frame.minY - top - resting) }
+        XCTAssertLessThan(gaps.min() ?? .infinity, 1.5, "It stops on an earlier day: \(gaps)")
+        screenshot(app, "111 Stopped on an earlier day")
+    }
+
+    /// DV-16, HAP-07: with an earlier day open, the list settles on that day and on the closed one below it, each
+    /// with one tap, and stops anywhere in between.
+    @MainActor
+    func testSnapsWithAnOpenDay() throws {
+        continueAfterFailure = true
+        let app = launch(["-longHistory", "-countHaptics"])
+        _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
+        // Today rests where every day settles.
+        let top = element(app, "day.line.today").frame.minY
+        let taps = element(app, "hapticCount")
+        func tapCount() -> Int { taps.label.split(separator: " ").compactMap { Int($0) }.last ?? -1 }
+        let open = element(app, pastDay(2)), below = element(app, pastDay(1))
+        func gap(_ row: XCUIElement) -> CGFloat { row.frame.minY - top }
+
+        scroll(app, by: 170)
+        XCTAssertEqual(tapCount(), 1, "Settled on a closed day")
+        open.tap()
+        sleep(2)
+        XCTAssertEqual(open.value as? String, "Expanded")
+        XCTAssertEqual(tapCount(), 1, "Opening a day doesn't count as settling")
+
+        scroll(app, by: -(gap(open) + 20))
+        XCTAssertEqual(gap(open), 0, accuracy: 1.5, "On the open day")
+        XCTAssertEqual(tapCount(), 2)
+        screenshot(app, "182 Settled on an open day")
+
+        scroll(app, by: -230)
+        XCTAssertLessThan(gap(open), -150, "In the middle of the open day it stays where the finger left it")
+        XCTAssertEqual(tapCount(), 2, "Between two days there is no tap")
+
+        scroll(app, by: -(gap(below) - 20))
+        XCTAssertEqual(gap(below), 0, accuracy: 1.5, "On the closed day below the open one")
+        XCTAssertEqual(tapCount(), 3)
+        screenshot(app, "183 Settled on the day below")
+    }
+
+    /// DV-16: a flick to days that aren't laid out yet ends on one of them too, with one tap.
+    @MainActor
+    func testFlickEndsOnADay() throws {
+        continueAfterFailure = true
+        let app = launch(["-longHistory", "-countHaptics", "-darkWallpaper"])
+        _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
+        let top = element(app, "day.line.today").frame.minY
+        app.swipeDown(velocity: .fast)
+        sleep(4)
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'day.past.'"))
+        let gaps = rows.allElementsBoundByIndex.map { abs($0.frame.minY - top) }
+        XCTAssertLessThan(gaps.min() ?? .infinity, 1.5, "It ends on a day: \(gaps)")
+        XCTAssertEqual(element(app, "hapticCount").label.split(separator: " ").last, "1")
+        screenshot(app, "184 After a flick")
+
+        // DV-07: the Today button is just above the + button, and goes back.
+        let today = element(app, "day.todayButton"), add = element(app, "addHabit")
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertEqual(today.frame.midX, add.frame.midX, accuracy: 1)
+        XCTAssertEqual(add.frame.minY - today.frame.maxY, 10, accuracy: 2)
+        today.tap()
+        XCTAssertTrue(today.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "day.line.today").exists)
     }
 
     /// DV-17: earlier days are one row. A tap opens one in place and closes the one that was open.
@@ -143,7 +217,7 @@ final class M4aPolishTests: XCTestCase {
         _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
         XCTAssertEqual(count(), [0, 0], "Opening is silent")
         // Slowly: a busy simulator can miss the hold at the end, and a quicker drag then glides past the line.
-        pull(from: 0.5, to: 0.55, speed: 60)
+        pull(from: 0.5, to: 0.53, speed: 60)
         let tapped = count()
         screenshot(app, "150 Back on the Today line")
         XCTAssertEqual(tapped.last, 1, "Back on the Today line, then \(count())")
@@ -151,7 +225,7 @@ final class M4aPolishTests: XCTestCase {
         let day = count()
         XCTAssertGreaterThan(day[0], 2)
         XCTAssertLessThan(day[0], 12)
-        XCTAssertEqual(day[1], 1, "Far from every line there is no tap")
+        XCTAssertEqual(day[1], 2, "It settles on an earlier day")
         element(app, "tab.habits").tap()
         sleep(2)
         XCTAssertEqual(count(), day, "Going back to today is silent")
@@ -161,7 +235,7 @@ final class M4aPolishTests: XCTestCase {
             let before = count()
             pull(from: 0.4, to: 0.75)
             XCTAssertGreaterThan(count()[0], before[0], view)
-            XCTAssertEqual(count()[1], 1, view)
+            XCTAssertEqual(count()[1], day[1], view)
         }
     }
 

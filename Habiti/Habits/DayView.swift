@@ -114,6 +114,7 @@ struct DayView: View {
         showsEarlier = false
         isSettled = false
         openDay = nil
+        shell.isAwayFromToday = false
         shell.dayReady = true
     }
 
@@ -136,7 +137,7 @@ struct DayView: View {
                             .padding()
                             .onAppear {
                                 dayStarts.showsProgress = true
-                                if isSettled { daysLoaded += Self.daysAtOnce }
+                                if isSettled { loadEarlierDays() }
                             }
                             .onDisappear { dayStarts.showsProgress = false }
                     }
@@ -204,7 +205,7 @@ struct DayView: View {
                 .coordinateSpace(.named(DayView.listSpace))
                 .padding(.bottom, DayView.bottomPadding)
             }
-            .scrollTargetBehavior(DayLineSnapping(dayStarts: dayStarts, days: [today, openDay]))
+            .scrollTargetBehavior(DayLineSnapping(dayStarts: dayStarts))
             .onGeometryChange(for: CGFloat.self) { proxy in
                 // The scroll view starts just below the top bar.
                 proxy.frame(in: .global).minY
@@ -241,7 +242,7 @@ struct DayView: View {
                     dayStarts.isScrolledByUser = false
                     tapIfSnapped()
                     dayStarts.snapDay = nil
-                    settleOnNearbyLine(today: today, proxy: proxy)
+                    settleOnNearbyLine(proxy: proxy)
                 default:
                     break
                 }
@@ -262,20 +263,10 @@ struct DayView: View {
             .onChange(of: shell.scrollToNowToken) {
                 scrollToNow(today: today, proxy: proxy)
             }
-            .overlay(alignment: .top) {
-                if !todayVisible && isSettled {
-                    // DV-07: the Today button, shown when no part of today is on the screen. In the middle,
-                    // because the row of an earlier day has its date and its result at the two ends.
-                    Button("Today") {
-                        scrollToNow(today: today, proxy: proxy)
-                    }
-                    .buttonStyle(.glass)
-                    .padding(.top, 8)
-                    .transition(.opacity.combined(with: .scale))
-                    .accessibilityIdentifier("day.todayButton")
-                }
+            // DV-07: the Today button shows when no part of today is on the screen. It is beside the bar, in RootView.
+            .onChange(of: !todayVisible && isSettled, initial: true) { _, isAway in
+                shell.isAwayFromToday = isAway
             }
-            .animation(.snappy, value: todayVisible)
         }
     }
 
@@ -291,15 +282,21 @@ struct DayView: View {
     /// The space under today.
     nonisolated static let bottomPadding: CGFloat = 24
 
+    /// Adds older days at the top of the list (DV-06).
+    private func loadEarlierDays() {
+        dayStarts.forgetHiddenPlaces()
+        daysLoaded += Self.daysAtOnce
+    }
+
     /// Finishes the snapping of DV-16 for a day that wasn't laid out yet when the finger left the list, such
     /// as after a long flick: its place wasn't known then. Most of the time there is nothing left to do.
-    private func settleOnNearbyLine(today: LocalDay, proxy: ScrollViewProxy) {
+    private func settleOnNearbyLine(proxy: ScrollViewProxy) {
         #if DEBUG
         // Lets a test see where the scrolling itself stops.
         if ProcessInfo.processInfo.arguments.contains("-onlySnapping") { return }
         #endif
         guard let day = dayStarts.atTop, let place = dayStarts.places[day], let start = dayStarts.starts[day] else { return }
-        let lines = dayStarts.starts.filter { $0.key == today || $0.key == openDay }.mapValues { Double(place + $0 - start) }
+        let lines = dayStarts.starts.mapValues { Double(place + $0 - start) }
         let stopped = Double(place - (start - dayStarts.visibleTop))
         guard let line = dayStarts.line(near: stopped, lines: lines), abs(line.place - stopped) >= 1 else { return }
         dayStarts.snapDay = line.day
@@ -317,8 +314,7 @@ struct DayView: View {
     /// stays where it is on the screen, whatever opens or closes above it.
     private func toggle(_ day: LocalDay, today: LocalDay, proxy: ScrollViewProxy) {
         dayStarts.isMoved = true
-        // Days that aren't laid out don't say so when they move.
-        dayStarts.places = dayStarts.places.filter { dayStarts.laidOut.contains($0.key) }
+        dayStarts.forgetHiddenPlaces()
         let place = dayStarts.reported[day].map { max($0 - dayStarts.visibleTop, 0) }
         // scrollTo leaves out the margin that keeps the last rows above the bottom bar.
         let room = viewport - RootView.barInset - dayStarts.rowHeight
@@ -380,7 +376,7 @@ struct DayView: View {
         isSettled = true
         shell.dayReady = true
         // Few enough rows that the start of the list is in view already.
-        if dayStarts.showsProgress { daysLoaded += Self.daysAtOnce }
+        if dayStarts.showsProgress { loadEarlierDays() }
         await hold(shell.dayInView ?? today, proxy: proxy)
     }
 
@@ -437,6 +433,7 @@ struct DayView: View {
             return
         }
         daysLoaded = max(daysLoaded, day.days(until: today) + 7)
+        dayStarts.forgetHiddenPlaces()
         openDay = day
         Task { @MainActor in
             await settle(on: day, proxy: proxy)
@@ -491,6 +488,12 @@ final class DayStarts {
     var now: CGFloat?
     /// How far down the list each day starts, for snapping (DV-16).
     var places: [LocalDay: CGFloat] = [:]
+    /// Days that aren't laid out don't say so when they move, so their places are forgotten before the list
+    /// changes above or below them.
+    func forgetHiddenPlaces() {
+        places = places.filter { laidOut.contains($0.key) }
+    }
+
     /// The height between the top bar and the tab bar.
     var viewport: CGFloat = 0
     /// Whether the list is moving because the user scrolled it, rather than a jump to a day.
@@ -505,17 +508,15 @@ final class DayStarts {
     }
 }
 
-/// Gently settles Day view with a date line directly under the top bar, when scrolling would stop close to
-/// one (DV-16). It changes where the scroll slows down to, so there is no second movement.
+/// Gently settles Day view with a day directly under the top bar, when scrolling would stop close to where one
+/// starts: the row of an earlier day, open or closed, or the line that starts today (DV-16). It changes where the scroll slows down to, so there is no second movement.
 struct DayLineSnapping: ScrollTargetBehavior {
     let dayStarts: DayStarts
-    /// The days to settle on: today, and the earlier day that is open.
-    let days: [LocalDay?]
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         // Jumps to a day, and opening on today, already go to the right place.
         guard dayStarts.isScrolledByUser else { return }
-        let lines = dayStarts.places.filter { days.contains($0.key) }.mapValues { Double($0) }
+        let lines = dayStarts.places.mapValues { Double($0) }
         let line = dayStarts.line(near: Double(target.rect.minY), lines: lines)
         dayStarts.snapDay = line?.day
         guard let line else { return }

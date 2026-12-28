@@ -44,6 +44,8 @@ final class ShellState {
     /// The day Day view is showing just below its top bar, named by the header above the picker
     /// (DV-01). Nil until Day view reports one, which means today.
     var dayInView: LocalDay?
+    /// Whether Day view has scrolled so far that no part of today is on the screen, for the Today button (DV-07).
+    var isAwayFromToday = false
     /// The week, month or year that fills most of the screen, for the heading (NAV-09). Nil until the
     /// list reports one.
     var overviewInView: OverviewPeriod?
@@ -205,6 +207,8 @@ struct RootView: View {
     private static let addSize = NavigationBar.height
     /// The space between the navigation bar and the + button.
     private static let addGap: CGFloat = 8
+    /// The space between the + button and the Today button above it.
+    private static let todayGap: CGFloat = 10
     /// The width of the navigation bar next to the + button: the width Apple gives a bar with these three
     /// tabs.
     private static let barWidth: CGFloat = 272
@@ -313,6 +317,11 @@ struct RootView: View {
         shell.selection == .habits && shell.habitsPath.isEmpty
     }
 
+    /// Whether the Today button shows above the + button (DV-07).
+    private var showsToday: Bool {
+        showsAdd && shell.period == .day && shell.isAwayFromToday
+    }
+
     /// On iPhone, and in a narrow iPad window, the navigation bar is at the bottom. On iPad it is at the
     /// top, so the + button floats at the bottom right and nothing changes width.
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -355,6 +364,11 @@ struct RootView: View {
         let popDistance = isCompact ? Self.addGap + Self.addSize / 2 : 0
         let anchor = UnitPoint(x: centre.x / max(size.width, 1), y: centre.y / max(size.height, 1))
         ZStack {
+            if showsToday {
+                TodayButton(width: Self.addSize) { shell.scrollToNowToken += 1 }
+                    .position(x: centre.x, y: centre.y - (Self.addSize + TodayButton.height) / 2 - Self.todayGap)
+                    .transition(.opacity)
+            }
             if showsAdd {
                 AddHabitButton(size: Self.addSize) {
                     shell.editor = .new(HabitDraft(today: store.today))
@@ -366,6 +380,7 @@ struct RootView: View {
         }
         .frame(width: size.width, height: size.height)
         .animation(addAnimation, value: showsAdd)
+        .animation(.easeInOut(duration: 0.2), value: showsToday)
     }
 
     /// The bubble grows out once the bar has cleared its place, with a little bounce. Going away, it shrinks
@@ -572,6 +587,32 @@ struct AddHabitButton: View {
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(Text("Add habit"))
         .accessibilityIdentifier("addHabit")
+    }
+}
+
+/// Goes back to now in Day view, from just above the + button (DV-07). It has the glass and the text colour of
+/// the navigation bar, so that it reads as well over any wallpaper.
+struct TodayButton: View {
+    static let height: CGFloat = 40
+
+    let width: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Today")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 6)
+                .frame(width: width, height: Self.height)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityShowsLargeContentViewer { Text("Today") }
+        .accessibilityIdentifier("day.todayButton")
     }
 }
 
