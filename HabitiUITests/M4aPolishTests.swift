@@ -60,6 +60,10 @@ final class M4aPolishTests: XCTestCase {
         return String(format: "day.past.%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
     }
 
+    /// How much lower the Today line is than the card of an earlier day when each has settled under the top bar:
+    /// there are 14 points above its text, and 8 above a card.
+    private let lineInset: CGFloat = 6
+
     /// Moves the list by about this many points, slowly enough that it doesn't glide on afterwards. A positive
     /// number shows earlier days.
     @MainActor
@@ -87,7 +91,7 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertEqual(line.frame.minY - top, resting, accuracy: 1, "Pushed up a little, too")
         // Closed rows are close together, so it always stops on one of them.
         scroll(app, by: 190)
-        let gaps = (2...5).map { element(app, pastDay($0)) }.filter(\.exists).map { abs($0.frame.minY - top - resting) }
+        let gaps = (2...5).map { element(app, pastDay($0)) }.filter(\.exists).map { abs($0.frame.minY - top - resting + lineInset) }
         XCTAssertLessThan(gaps.min() ?? .infinity, 1.5, "It stops on an earlier day: \(gaps)")
         screenshot(app, "111 Stopped on an earlier day")
     }
@@ -99,8 +103,7 @@ final class M4aPolishTests: XCTestCase {
         continueAfterFailure = true
         let app = launch(["-longHistory", "-countHaptics"])
         _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
-        // Today rests where every day settles.
-        let top = element(app, "day.line.today").frame.minY
+        let top = element(app, "day.line.today").frame.minY - lineInset
         let taps = element(app, "hapticCount")
         func tapCount() -> Int { taps.label.split(separator: " ").compactMap { Int($0) }.last ?? -1 }
         let open = element(app, pastDay(2)), below = element(app, pastDay(1))
@@ -134,7 +137,7 @@ final class M4aPolishTests: XCTestCase {
         continueAfterFailure = true
         let app = launch(["-longHistory", "-countHaptics", "-darkWallpaper"])
         _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
-        let top = element(app, "day.line.today").frame.minY
+        let top = element(app, "day.line.today").frame.minY - lineInset
         app.swipeDown(velocity: .fast)
         sleep(4)
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'day.past.'"))
