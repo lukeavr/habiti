@@ -262,14 +262,14 @@ struct DayView: View {
             .onChange(of: shell.scrollToNowToken) {
                 scrollToNow(today: today, proxy: proxy)
             }
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .top) {
                 if !todayVisible && isSettled {
-                    // DV-07: the Today button, shown when no part of today is on the screen.
+                    // DV-07: the Today button, shown when no part of today is on the screen. In the middle,
+                    // because the row of an earlier day has its date and its result at the two ends.
                     Button("Today") {
                         scrollToNow(today: today, proxy: proxy)
                     }
                     .buttonStyle(.glass)
-                    .padding(.trailing, 16)
                     .padding(.top, 8)
                     .transition(.opacity.combined(with: .scale))
                     .accessibilityIdentifier("day.todayButton")
