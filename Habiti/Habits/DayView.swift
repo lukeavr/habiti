@@ -320,7 +320,8 @@ struct DayView: View {
         // Days that aren't laid out don't say so when they move.
         dayStarts.places = dayStarts.places.filter { dayStarts.laidOut.contains($0.key) }
         let place = dayStarts.reported[day].map { max($0 - dayStarts.visibleTop, 0) }
-        let room = viewport - dayStarts.rowHeight
+        // scrollTo leaves out the margin that keeps the last rows above the bottom bar.
+        let room = viewport - RootView.barInset - dayStarts.rowHeight
         withAnimation(.snappy) {
             openDay = openDay == day ? nil : day
             if let place, room > 0 {
