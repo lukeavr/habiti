@@ -236,6 +236,7 @@ struct DayView: View {
                 case .interacting:
                     dayStarts.isScrolledByUser = true
                     dayStarts.snapDay = nil
+                    dayStarts.hasTapped = false
                 case .animating:
                     dayStarts.isScrolledByUser = false
                 case .idle where dayStarts.isScrolledByUser:
@@ -302,8 +303,14 @@ struct DayView: View {
         guard let day = dayStarts.atTop, let place = dayStarts.places[day], let start = dayStarts.starts[day] else { return }
         let lines = dayStarts.starts.mapValues { Double(place + $0 - start) }
         let stopped = Double(place - (start - dayStarts.visibleTop))
-        guard let line = dayStarts.line(near: stopped, lines: lines), abs(line.place - stopped) >= 1 else { return }
+        guard let line = dayStarts.line(near: stopped, lines: lines) else { return }
         dayStarts.snapDay = line.day
+        guard abs(line.place - stopped) >= 1 else {
+            // It is there already. After a flick to days that weren't laid out yet, nobody knew that before.
+            tapIfSnapped()
+            dayStarts.snapDay = nil
+            return
+        }
         withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(line.day, anchor: .top) }
     }
 
@@ -311,6 +318,8 @@ struct DayView: View {
     private func tapIfSnapped() {
         guard let day = dayStarts.snapDay, let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) < 1.5 else { return }
         dayStarts.snapDay = nil
+        guard !dayStarts.hasTapped else { return }
+        dayStarts.hasTapped = true
         store.feedback.play(.snap, settings: settings)
     }
 
@@ -504,6 +513,8 @@ final class DayStarts {
     var isScrolledByUser = false
     /// The day whose line the list is settling on, until it is there (HAP-07).
     var snapDay: LocalDay?
+    /// Whether this scroll has had its tap. Each has one at most.
+    var hasTapped = false
 
     /// The date line that the list should settle on when it is about to stop at `place`.
     func line(near place: Double, lines: [LocalDay: Double]) -> (day: LocalDay, place: Double)? {
