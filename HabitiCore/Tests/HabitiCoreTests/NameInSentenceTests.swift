@@ -1,7 +1,7 @@
 import Testing
 @testable import HabitiCore
 
-/// Habit names in reminders (NTF-06).
+/// Habit names in reminders (NTF-08).
 struct NameInSentenceTests {
     private let words: Set<String> = ["brush", "drink", "read", "french", "don't", "t", "tv", "i'm", "a", "élan"]
 

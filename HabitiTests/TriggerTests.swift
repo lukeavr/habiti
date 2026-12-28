@@ -123,7 +123,7 @@ struct TriggerTests {
         #expect(sent.texts.isEmpty)
     }
 
-    /// NTF-06: with iOS's own dictionaries.
+    /// NTF-08: with iOS's own dictionaries.
     @Test(arguments: [("Brush teeth", "brush teeth"), ("Meditate", "meditate"), ("Drink water", "drink water"),
                       ("Duolingo", "Duolingo"), ("Spanish", "Spanish"), ("YouTube", "YouTube")])
     func namesInReminders(name: String, expected: String) {

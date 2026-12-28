@@ -1,6 +1,6 @@
 import Foundation
 
-/// A habit name in the middle of a sentence, for reminders (NTF-06): "Time to brush teeth."
+/// A habit name in the middle of a sentence, for reminders (NTF-08): "Time to brush teeth."
 public enum NameInSentence {
     /// Makes the first letter lowercase, but not of a name such as "Duolingo".
     ///

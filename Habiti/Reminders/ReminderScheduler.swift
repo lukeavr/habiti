@@ -233,7 +233,7 @@ final class ReminderScheduler: NSObject {
     /// reminders, whatever text it looked for (TRG-06).
     static let slotTitle = "Habiti"
 
-    /// A habit name as it is written in a reminder (NTF-06). iOS's spelling dictionaries tell an ordinary word
+    /// A habit name as it is written in a reminder (NTF-08). iOS's spelling dictionaries tell an ordinary word
     /// from a name. The signals for Shortcuts keep the name as it is, because automations look for their text.
     static func inSentence(_ name: String) -> String {
         NameInSentence.text(name) { word in
@@ -255,7 +255,7 @@ final class ReminderScheduler: NSObject {
         switch reminder.kind {
         case .slot(let habitID, let day, let time):
             guard let habit = habits[habitID] else { return nil }
-            // NTF-01, NTF-06: "Time to meditate."
+            // NTF-01, NTF-08: "Time to meditate."
             content.title = Self.slotTitle
             content.body = String(localized: "Time to \(Self.inSentence(habit.name)).")
             content.sound = .default
