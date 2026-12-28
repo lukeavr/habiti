@@ -61,7 +61,9 @@ final class AppEnvironment {
             Task { @MainActor in
                 appearance.useWallpaper(true)
                 try? await appearance.setBackground(arguments.contains("-darkWallpaper") ? SampleWallpaper.darkData() : SampleWallpaper.data())
-                appearance.chooseMatchBackground()
+                // With the fade that Settings gives it. Without one, a view that is still fading in for the
+                // wallpaper can keep the colour from before.
+                withAnimation(.easeInOut(duration: 0.3)) { appearance.chooseMatchBackground() }
                 if arguments.contains("-missedWallpaper") {
                     appearance.pretendDailyUpdate(since: Date(timeIntervalSinceNow: -4 * 24 * 60 * 60))
                 }
