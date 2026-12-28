@@ -325,6 +325,8 @@ private struct HabitsBar: ViewModifier {
             .background {
                 if appearance.showsWallpaper {
                     HabitFrost(shape: Rectangle(), tint: .habitiAccent)
+                        // On iPad the screen starts below the tab bar (IPD-01), and this goes on behind it.
+                        .padding(.top, -150)
                         .ignoresSafeArea(edges: [.top, .horizontal])
                         .accessibilityHidden(true)
                 }
