@@ -346,11 +346,52 @@ final class M4aPolishTests: XCTestCase {
         }
     }
 
+    /// The colour of the top bar at the left edge, beside the line under the heading.
+    @MainActor
+    private func topBarColour(_ app: XCUIApplication) throws -> (red: Int, green: Int, blue: Int) {
+        let y = element(app, "habits.summary").frame.midY
+        let image = app.screenshot().image
+        let picture = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(x: 6 * image.scale, y: y * image.scale, width: 1, height: 1)))
+        var bytes = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+    }
+
+    /// The app makes the sample wallpaper after it has started, which can take a while on a slow simulator.
+    @MainActor
+    private func waitForWallpaper(_ app: XCUIApplication) throws {
+        for _ in 0..<30 {
+            let colour = try topBarColour(app)
+            if min(colour.red, colour.green, colour.blue) < 240 { break }
+            sleep(1)
+        }
+        sleep(2)
+    }
+
+    /// NAV-08: the top bar has the frosting of a completed habit, with the accent matched to the wallpaper, also
+    /// when the wallpaper changes while the bar is on the screen.
+    @MainActor
+    func testTopBarMatchesWallpaper() throws {
+        for round in 1...5 {
+            let app = launch(["-longHistory", "-darkWallpaper"])
+            try waitForWallpaper(app)
+            let colour = try topBarColour(app)
+            if round == 1 { screenshot(app, "185 The top bar") }
+            // The accent of this wallpaper is blue. Teal, the colour before it, has more green than that.
+            XCTAssertGreaterThan(colour.blue, colour.green + 8, "Round \(round): \(colour)")
+            app.terminate()
+        }
+    }
+
     /// BG-09, BG-10: the frosting of each level, and white text on Habits over a dark wallpaper.
     @MainActor
     func testDarkWallpaper() throws {
         let app = launch(["-longHistory", "-darkWallpaper"])
-        sleep(2)
+        try waitForWallpaper(app)
         screenshot(app, "116 Dark wallpaper, Day")
         for view in ["Week", "Month", "Year"] {
             app.segmentedControls["habits.period"].firstMatch.buttons[view].tap()
