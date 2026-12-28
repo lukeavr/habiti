@@ -277,8 +277,7 @@ extension FrostLevel {
 /// The clear frosting behind Habits (BG-09) and how text stays readable on it (BG-10).
 ///
 /// The image is hardly blurred, so its light and dark parts stay. The frosting isn't made stronger for the
-/// sake of the text. Instead the text is white or black, and the cards become
-/// a little more solid.
+/// sake of the text. Instead the text is white or black, and the cards become a little more solid.
 public struct ClearFrost: Sendable, Hashable, Codable {
     /// White over the image in Light mode, black in Dark mode.
     public var lightTint: Double
