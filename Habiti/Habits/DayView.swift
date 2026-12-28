@@ -18,8 +18,8 @@ struct LogTarget: Identifiable {
 
 /// Day view, the heart of the app (spec 4.4).
 ///
-/// Days are stacked with the past above (DV-06). Today is at the bottom and older days load as the
-/// user scrolls up. Each day's header stays pinned under the top bar while its day is in view.
+/// Days are stacked with the past above (DV-06). Today is at the bottom and always open. An earlier day is
+/// one row until a tap opens it in place, one day at a time (DV-17). Older days load as the user scrolls up.
 struct DayView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
@@ -28,7 +28,9 @@ struct DayView: View {
     @Query(sort: \Habit.sortOrder) private var habits: [Habit]
 
     /// How many days before today are loaded.
-    @State private var daysLoaded = 7
+    @State private var daysLoaded = DayView.daysAtOnce
+    /// The earlier day that is open (DV-17).
+    @State private var openDay: LocalDay?
     /// Whether the days before today are in the list yet, and whether the view has been shown. Day view
     /// first lays out today alone, then adds the earlier days above it, and appears once today is in
     /// place, so that nothing is seen to scroll (LCH-04).
@@ -111,6 +113,8 @@ struct DayView: View {
     private func startAgain() {
         showsEarlier = false
         isSettled = false
+        openDay = nil
+        shell.isAwayFromToday = false
         shell.dayReady = true
     }
 
@@ -133,28 +137,48 @@ struct DayView: View {
                             .padding()
                             .onAppear {
                                 dayStarts.showsProgress = true
-                                if isSettled { daysLoaded += 14 }
+                                if isSettled { loadEarlierDays() }
                             }
                             .onDisappear { dayStarts.showsProgress = false }
                     }
                     ForEach(days, id: \.self) { day in
                         let plan = DayPlanner.plan(day: day, today: today, habits: planned, dayStart: settings.dayStart(of: day))
                         VStack(alignment: .leading, spacing: 0) {
-                            // DV-06: a date line between days. The header above the picker names the
-                            // day in view (DV-01).
-                            DayDivider(day: day, today: today)
-                            DaySection(
-                                day: day,
-                                today: today,
-                                now: day == today ? now : nil,
-                                plan: plan,
-                                habits: byID,
-                                histories: histories,
-                                logTarget: $logTarget,
-                                delete: { deleteTarget = $0 },
-                                nowMoved: { dayStarts.now = $0 }
-                            )
+                            if day == today {
+                                // DV-06: a line starts today.
+                                TodayDivider()
+                            } else {
+                                PastDayRow(
+                                    day: day,
+                                    today: today,
+                                    plan: plan,
+                                    doneCount: plan.due.count { histories[$0]?.progress(on: day).isComplete == true },
+                                    score: store.overview(of: day, today: today).score ?? 0,
+                                    isOpen: day == openDay
+                                ) {
+                                    toggle(day, today: today, proxy: proxy)
+                                }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dayStarts.rowHeight = $0 }
+                                .id(Self.rowID(day))
+                            }
+                            if day == today || day == openDay {
+                                DaySection(
+                                    day: day,
+                                    today: today,
+                                    now: day == today ? now : nil,
+                                    plan: plan,
+                                    habits: byID,
+                                    histories: histories,
+                                    logTarget: $logTarget,
+                                    delete: { deleteTarget = $0 },
+                                    nowMoved: { dayStarts.now = $0 }
+                                )
+                                .padding(.top, day == today ? 0 : 10)
+                                .transition(.opacity)
+                            }
                         }
+                        .onAppear { dayStarts.laidOut.insert(day) }
+                        .onDisappear { dayStarts.laidOut.remove(day) }
                         .coordinateSpace(.named(DayView.daySpace))
                         // The fixed size stops a slightly taller day from being squeezed to fit.
                         .fixedSize(horizontal: false, vertical: true)
@@ -167,7 +191,7 @@ struct DayView: View {
                             dayStarts.set(start, for: day)
                             dayStarts.reported[day] = start
                             if dayStarts.snapDay == day { tapIfSnapped() }
-                            updateDayInView()
+                            updateDayInView(today: today)
                         }
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.frame(in: .named(DayView.listSpace)).minY
@@ -194,7 +218,7 @@ struct DayView: View {
                     proxy.scrollTo(today, anchor: .top)
                     land(on: today)
                 } else {
-                    updateDayInView()
+                    updateDayInView(today: today)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -212,6 +236,7 @@ struct DayView: View {
                 case .interacting:
                     dayStarts.isScrolledByUser = true
                     dayStarts.snapDay = nil
+                    dayStarts.hasTapped = false
                 case .animating:
                     dayStarts.isScrolledByUser = false
                 case .idle where dayStarts.isScrolledByUser:
@@ -231,7 +256,11 @@ struct DayView: View {
             .modifier(WhileOnHabits {
                 await open(earliest: earliest, today: today, proxy: proxy)
             })
-            .modifier(ScrollTicks())
+            // Faster over the rows of closed days than over the habits of an open one.
+            .modifier(ScrollTicks {
+                let day = dayStarts.atTop
+                return day == today || day != nil && day == openDay ? .open : .closedDays
+            })
             .onChange(of: shell.dayRequest) {
                 guard isSettled else { return }
                 showRequestedDay(earliest: earliest, today: today, proxy: proxy)
@@ -239,30 +268,30 @@ struct DayView: View {
             .onChange(of: shell.scrollToNowToken) {
                 scrollToNow(today: today, proxy: proxy)
             }
-            .overlay(alignment: .topTrailing) {
-                if !todayVisible && isSettled {
-                    // DV-07: the Today button, shown when no part of today is on the screen.
-                    Button("Today") {
-                        scrollToNow(today: today, proxy: proxy)
-                    }
-                    .buttonStyle(.glass)
-                    .padding(.trailing, 16)
-                    .padding(.top, 8)
-                    .transition(.opacity.combined(with: .scale))
-                    .accessibilityIdentifier("day.todayButton")
-                }
+            // DV-07: the Today button shows when no part of today is on the screen. It is beside the bar, in RootView.
+            .onChange(of: !todayVisible && isSettled, initial: true) { _, isAway in
+                shell.isAwayFromToday = isAway
             }
-            .animation(.snappy, value: todayVisible)
         }
     }
 
     static let nowID = "now"
+    /// How many earlier days are added to the list at a time. Most are one row, so this is a few screens.
+    private static let daysAtOnce = 28
+    /// The row of an earlier day, without the habits that open under it.
+    private static func rowID(_ day: LocalDay) -> String { "row-\(day)" }
     /// The coordinates of one day's content.
     nonisolated static let daySpace = "day"
     /// The coordinates of the whole list of days.
     nonisolated static let listSpace = "days"
     /// The space under today.
     nonisolated static let bottomPadding: CGFloat = 24
+
+    /// Adds older days at the top of the list (DV-06).
+    private func loadEarlierDays() {
+        dayStarts.forgetHiddenPlaces()
+        daysLoaded += Self.daysAtOnce
+    }
 
     /// Finishes the snapping of DV-16 for a day that wasn't laid out yet when the finger left the list, such
     /// as after a long flick: its place wasn't known then. Most of the time there is nothing left to do.
@@ -271,11 +300,17 @@ struct DayView: View {
         // Lets a test see where the scrolling itself stops.
         if ProcessInfo.processInfo.arguments.contains("-onlySnapping") { return }
         #endif
-        guard let day = shell.dayInView, let place = dayStarts.places[day], let start = dayStarts.starts[day] else { return }
+        guard let day = dayStarts.atTop, let place = dayStarts.places[day], let start = dayStarts.starts[day] else { return }
         let lines = dayStarts.starts.mapValues { Double(place + $0 - start) }
         let stopped = Double(place - (start - dayStarts.visibleTop))
-        guard let line = dayStarts.line(near: stopped, lines: lines), abs(line.place - stopped) >= 1 else { return }
+        guard let line = dayStarts.line(near: stopped, lines: lines) else { return }
         dayStarts.snapDay = line.day
+        guard abs(line.place - stopped) >= 1 else {
+            // It is there already. After a flick to days that weren't laid out yet, nobody knew that before.
+            tapIfSnapped()
+            dayStarts.snapDay = nil
+            return
+        }
         withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(line.day, anchor: .top) }
     }
 
@@ -283,13 +318,32 @@ struct DayView: View {
     private func tapIfSnapped() {
         guard let day = dayStarts.snapDay, let start = dayStarts.reported[day], abs(start - dayStarts.visibleTop) < 1.5 else { return }
         dayStarts.snapDay = nil
+        guard !dayStarts.hasTapped else { return }
+        dayStarts.hasTapped = true
         store.feedback.play(.snap, settings: settings)
+    }
+
+    /// Opens an earlier day in place, or closes it. Only one is open at a time (DV-17). The row that was tapped
+    /// stays where it is on the screen, whatever opens or closes above it.
+    private func toggle(_ day: LocalDay, today: LocalDay, proxy: ScrollViewProxy) {
+        dayStarts.isMoved = true
+        dayStarts.forgetHiddenPlaces()
+        let place = dayStarts.reported[day].map { max($0 - dayStarts.visibleTop, 0) }
+        // scrollTo leaves out the margin that keeps the last rows above the bottom bar.
+        let room = viewport - RootView.barInset - dayStarts.rowHeight
+        withAnimation(.snappy) {
+            openDay = openDay == day ? nil : day
+            if let place, room > 0 {
+                proxy.scrollTo(Self.rowID(day), anchor: UnitPoint(x: 0.5, y: min(place / room, 1)))
+            }
+        }
+        updateDayInView(today: today)
     }
 
     /// DV-07: back to now. From far away today isn't laid out yet, so it goes to the day first.
     private func scrollToNow(today: LocalDay, proxy: ScrollViewProxy) {
         dayStarts.isMoved = true
-        if (shell.dayInView ?? today).days(until: today) > 2 {
+        if !todayVisible {
             proxy.scrollTo(today, anchor: .bottom)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(60))
@@ -321,6 +375,7 @@ struct DayView: View {
             shell.dayRequest = nil
             let day = min(max(requested, earliest), today)
             daysLoaded = max(daysLoaded, day.days(until: today) + 7)
+            openDay = day == today ? nil : day
             showsEarlier = true
             await settle(on: day, proxy: proxy)
         } else {
@@ -334,7 +389,7 @@ struct DayView: View {
         isSettled = true
         shell.dayReady = true
         // Few enough rows that the start of the list is in view already.
-        if dayStarts.showsProgress { daysLoaded += 14 }
+        if dayStarts.showsProgress { loadEarlierDays() }
         await hold(shell.dayInView ?? today, proxy: proxy)
     }
 
@@ -391,6 +446,8 @@ struct DayView: View {
             return
         }
         daysLoaded = max(daysLoaded, day.days(until: today) + 7)
+        dayStarts.forgetHiddenPlaces()
+        openDay = day
         Task { @MainActor in
             await settle(on: day, proxy: proxy)
         }
@@ -402,14 +459,12 @@ struct DayView: View {
         if shell.dayInView != day { shell.dayInView = day }
     }
 
-    /// DV-01: the day whose rows sit just below the top bar is the day in view, as a pinned header
-    /// would show it. The header above the picker names it.
-    private func updateDayInView() {
-        let line = dayStarts.visibleTop + 4
-        let day = dayStarts.starts.filter { $0.value <= line }.max { $0.key < $1.key }?.key
-        if let day, day != shell.dayInView {
-            shell.dayInView = day
-        }
+    /// DV-01: the header above the picker names the open earlier day until today reaches the top bar. The
+    /// days that are only a row say themselves how they went.
+    private func updateDayInView(today: LocalDay) {
+        let isAtToday = dayStarts.starts[today].map { $0 <= dayStarts.visibleTop + 4 } ?? false
+        let day = isAtToday ? today : openDay ?? today
+        if day != shell.dayInView { shell.dayInView = day }
     }
 }
 
@@ -425,6 +480,14 @@ final class DayStarts {
         starts[day] = start
     }
 
+    /// The last day that starts at or above the top bar.
+    var atTop: LocalDay? { starts.filter { $0.value <= visibleTop + 4 }.keys.max() }
+
+    /// The days that are laid out now.
+    var laidOut: Set<LocalDay> = []
+    /// The height of the row of an earlier day.
+    var rowHeight: CGFloat = 0
+
     /// The last place each day reported, for checking a jump against.
     var reported: [LocalDay: CGFloat] = [:]
     var visibleTop: CGFloat = 0
@@ -438,12 +501,20 @@ final class DayStarts {
     var now: CGFloat?
     /// How far down the list each day starts, for snapping (DV-16).
     var places: [LocalDay: CGFloat] = [:]
+    /// Days that aren't laid out don't say so when they move, so their places are forgotten before the list
+    /// changes above or below them.
+    func forgetHiddenPlaces() {
+        places = places.filter { laidOut.contains($0.key) }
+    }
+
     /// The height between the top bar and the tab bar.
     var viewport: CGFloat = 0
     /// Whether the list is moving because the user scrolled it, rather than a jump to a day.
     var isScrolledByUser = false
     /// The day whose line the list is settling on, until it is there (HAP-07).
     var snapDay: LocalDay?
+    /// Whether this scroll has had its tap. Each has one at most.
+    var hasTapped = false
 
     /// The date line that the list should settle on when it is about to stop at `place`.
     func line(near place: Double, lines: [LocalDay: Double]) -> (day: LocalDay, place: Double)? {
@@ -452,8 +523,8 @@ final class DayStarts {
     }
 }
 
-/// Gently settles Day view with a date line directly under the top bar, when scrolling would stop close to
-/// one (DV-16). It changes where the scroll slows down to, so there is no second movement.
+/// Gently settles Day view with a day directly under the top bar, when scrolling would stop close to where one
+/// starts: the row of an earlier day, open or closed, or the line that starts today (DV-16). It changes where the scroll slows down to, so there is no second movement.
 struct DayLineSnapping: ScrollTargetBehavior {
     let dayStarts: DayStarts
 
@@ -501,17 +572,13 @@ private struct ScreenPresence: ViewModifier {
     }
 }
 
-/// The line that starts each day in the Day view timeline (DV-06): a small date and a hairline.
-struct DayDivider: View {
-    let day: LocalDay
-    let today: LocalDay
-
+/// The line that starts today in the Day view timeline (DV-06): the word and a hairline.
+struct TodayDivider: View {
     var body: some View {
         HStack(spacing: 8) {
-            Text(day == today ? String(localized: "Today") : Wording.dayHeading(day))
+            Text("Today")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.habitiOnWallpaper)
-                .wallpaperShade()
                 .fixedSize()
             Rectangle()
                 .fill(.separator)
@@ -521,9 +588,78 @@ struct DayDivider: View {
         .padding(.top, 14)
         .padding(.bottom, 10)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(day == today ? String(localized: "Today") : Wording.dayTitle(day)))
+        .accessibilityLabel(Text("Today"))
         .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier(day == today ? "day.line.today" : "day.line")
+        .accessibilityIdentifier("day.line.today")
+    }
+}
+
+/// An earlier day as one row: how much was done, the date and the count. A tap opens it or closes it (DV-17).
+struct PastDayRow: View {
+    let day: LocalDay
+    let today: LocalDay
+    let plan: DayPlan
+    let doneCount: Int
+    /// The day score, which also counts habits that were partly done.
+    let score: Double
+    let isOpen: Bool
+    let toggle: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var isPerfect: Bool { !plan.due.isEmpty && doneCount == plan.due.count }
+    /// A day on which nothing was due has nothing to open.
+    private var hasRows: Bool { !plan.anyTime.isEmpty || !plan.timed.isEmpty }
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 12) {
+                CompletionCircle(fraction: score, complete: isPerfect, size: 22)
+                let large = typeSize.isAccessibilitySize
+                let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if !large { Spacer(minLength: 0) }
+                    Text(summary)
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.habitiSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.habitiSecondary)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .opacity(hasRows ? 1 : 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 46)
+            .habitCard(tint: isPerfect ? Color.habitiAccent : nil)
+            .contentShape(.rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasRows)
+        .onCard()
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: Wording.dayTitle(day) + ", " + summary))
+        .accessibilityValue(hasRows ? (isOpen ? Text("Expanded") : Text("Collapsed")) : Text(verbatim: ""))
+        .accessibilityAddTraits(hasRows ? [.isHeader, .isButton] : .isHeader)
+        .accessibilityAction { if hasRows { toggle() } }
+        .accessibilityIdentifier("day.past.\(day)")
+    }
+
+    private var title: String {
+        day == today.adding(days: -1) ? String(localized: "Yesterday") : Wording.dayHeading(day)
+    }
+
+    private var summary: String {
+        if plan.due.isEmpty { return String(localized: "Nothing was due.") }
+        return isPerfect ? String(localized: "All \(plan.due.count) done") : String(localized: "\(doneCount) of \(plan.due.count) done")
     }
 }
 
@@ -559,7 +695,6 @@ struct DaySection: View {
                 Text("Any time")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.habitiOnWallpaper)
-                    .wallpaperShade()
                     .padding(.top, 4)
                 ForEach(plan.anyTime, id: \.self) { id in
                     row(id, slot: .some(nil))
@@ -588,7 +723,6 @@ struct DaySection: View {
                     Text("Not due today (\(plan.notDue.count))")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.habitiOnWallpaper)
-                        .wallpaperShade()
                 }
                 .padding(.top, 12)
                 .accessibilityIdentifier("day.notDue")
@@ -656,7 +790,6 @@ struct DaySection: View {
                 Text(time.formatted)
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Color.habitiOnWallpaper)
-                    .wallpaperShade()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(width: large ? nil : 56, alignment: .leading)
@@ -684,24 +817,24 @@ struct DaySection: View {
         }
     }
 
-    /// "3 quiet hours" with its dotted lines (DV-11). A tap on it does nothing.
+    /// "3 quiet hours" with a dotted line beside it (DV-11), under the current time when that falls in it. A tap
+    /// on it does nothing.
     private func quietHours(_ hours: Int, now: WallClockTime?) -> some View {
-        HStack(spacing: 8) {
-            if !typeSize.isAccessibilitySize { Color.clear.frame(width: 56, height: 1) }
-            VStack(alignment: .leading, spacing: 6) {
-                DottedLine()
-                if let now { NowLine(time: now) }
+        VStack(alignment: .leading, spacing: 8) {
+            if let now { NowLine(time: now) }
+            HStack(spacing: 8) {
+                if !typeSize.isAccessibilitySize { Color.clear.frame(width: 56, height: 1) }
                 Text("\(hours) quiet hours")
                     .font(.caption)
                     .foregroundStyle(Color.habitiOnWallpaper)
-                    .wallpaperShade()
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
                 DottedLine()
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("\(hours) quiet hours"))
+            .accessibilityAddTraits(.isStaticText)
         }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(hours) quiet hours"))
-        .accessibilityAddTraits(.isStaticText)
+        .padding(.vertical, 8)
     }
 
     /// Where Day view scrolls to for "now" (DV-07).
@@ -722,25 +855,23 @@ struct DaySection: View {
     }
 }
 
-/// The current time: a thin accent-coloured line with the time beside it (DV-03).
+/// The current time: a thin line with the time beside it, under the times of the habits (DV-03). It is in the
+/// accent colour, or over a wallpaper in the colour of the text there, which stands out more.
 struct NowLine: View {
     let time: WallClockTime
     @Environment(Appearance.self) private var appearance
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.cardScheme) private var cardScheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(time.formatted)
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(appearance.showsWallpaper ? appearance.textAccent(cardScheme ?? colorScheme) : Color.habitiAccent)
-                .wallpaperShade()
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(appearance.showsWallpaper ? Color.primary : Color.habitiAccent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: typeSize.isAccessibilitySize ? nil : 56, alignment: .leading)
             Capsule()
-                .fill(Color.habitiAccent)
+                .fill(appearance.showsWallpaper ? Color.primary : Color.habitiAccent)
                 .frame(height: 2)
         }
         .accessibilityElement(children: .ignore)

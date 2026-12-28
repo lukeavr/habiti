@@ -5,6 +5,8 @@ import SwiftUI
 /// Ticks while the user scrolls Day, Week, Month or Year view, also while the list glides on afterwards
 /// (HAP-06). Jumps, such as the Today button, are silent.
 struct ScrollTicks: ViewModifier {
+    /// How close together the ticks are where the list is now. Asked while scrolling.
+    var pace: () -> ScrollTicker.Pace = { .open }
     @Environment(HabitStore.self) private var store
     @Environment(AppSettings.self) private var settings
     @State private var state = Progress()
@@ -18,7 +20,7 @@ struct ScrollTicks: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: Double.self) { Self.position($0) } action: { _, position in
-                guard state.isScrolling, state.ticker.move(to: position, at: CACurrentMediaTime()) else { return }
+                guard state.isScrolling, state.ticker.move(to: position, at: CACurrentMediaTime(), pace: pace()) else { return }
                 store.feedback.play(.scrollTick, settings: settings)
             }
             .onScrollPhaseChange { _, phase in

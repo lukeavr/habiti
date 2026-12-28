@@ -196,16 +196,15 @@ final class Appearance {
         return matchedUIColor
     }
 
-    /// The accent for small text straight on the background of Habits, such as the line under the heading:
-    /// a darker or lighter shade of it where the accent itself is hard to read (NAV-08).
-    ///
-    /// - Parameter scheme: Light or Dark mode, not the colours that text on the wallpaper has (BG-10).
+    /// The accent for the line under the heading of Habits: a darker or lighter shade of it where the accent
+    /// itself is hard to read on the top bar (NAV-08).
     func textAccent(_ scheme: ColorScheme) -> Color {
-        let clear = showsWallpaper ? details?.plan.clear : nil
-        let isWhite = usesWhiteText(scheme)
-        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isWhite ? .dark : .light)))
-        let background = scheme == .dark ? clear?.darkBackground ?? .black : clear?.lightBackground ?? .white
-        return Color(uiColor: own.readable(on: background, besides: isWhite ? .white : .black).uiColor)
+        let isDark = scheme == .dark
+        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)))
+        let plan = showsWallpaper ? details?.plan : nil
+        let card = isDark ? plan?.darkCard : plan?.lightCard
+        let background = card.map { own.over($0, opacity: FrostPlan.doneTint) } ?? (isDark ? .black : .white)
+        return Color(uiColor: own.readable(on: background, besides: isDark ? .white : .black).uiColor)
     }
 
     /// The colour matched to the current image. An almost grey image gives Graphite.
@@ -353,12 +352,6 @@ final class Appearance {
     /// a dark wallpaper in Light mode too, like the names on the Home Screen.
     func usesWhiteText(_ scheme: ColorScheme) -> Bool {
         scheme == .dark || showsWallpaper && clear != nil && details?.plan.clear?.whiteText == true
-    }
-
-    /// How strong the shade behind that text is.
-    func textShade(_ scheme: ColorScheme) -> Double {
-        guard showsWallpaper, let clear = details?.plan.clear else { return 0 }
-        return scheme == .dark ? clear.darkShade : clear.lightShade
     }
 
     /// The opacity of the cards on Habits, which are more solid than the others because the wallpaper behind
@@ -900,21 +893,6 @@ private struct OnCard: ViewModifier {
     }
 }
 
-/// The soft shade behind text on the wallpaper (BG-10).
-private struct WallpaperShade: ViewModifier {
-    @Environment(Appearance.self) private var appearance
-    @Environment(\.cardScheme) private var cardScheme
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        let strength = appearance.textShade(cardScheme ?? colorScheme)
-        let shade = colorScheme == .dark ? Color.black : .white
-        content
-            .shadow(color: shade.opacity(strength), radius: 1.5)
-            .shadow(color: shade.opacity(strength), radius: 5)
-    }
-}
-
 extension View {
     /// Draws the frosted wallpaper behind a screen when it is switched on (spec 4.18). On the main screens
     /// it leaves the first page clear instead, because the wallpaper of the screen is behind it (BG-08).
@@ -931,8 +909,6 @@ extension View {
 
     /// Back to the colours of Light or Dark mode, for a card, sheet or popover inside `textOnWallpaper()`.
     func onCard() -> some View { modifier(OnCard()) }
-
-    func wallpaperShade() -> some View { modifier(WallpaperShade()) }
 }
 
 /// A grouped form or list whose rows become frosted cards over the wallpaper. Used for every Settings

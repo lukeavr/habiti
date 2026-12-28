@@ -29,7 +29,7 @@ struct AppearancePage: View {
                 Text(appearance.matchesBackground ? String(localized: "Match background") : appearance.preset.title)
             }
 
-            Section("App icon") {
+            Section {
                 HStack(spacing: 14) {
                     AppIconPreview(color: appearance.iconPreset.color)
                         .frame(width: 60, height: 60)
@@ -40,6 +40,11 @@ struct AppearancePage: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+            } header: {
+                Text("App icon")
+            } footer: {
+                // An iOS bug since 18.1, which an app can't work round (MBG-05).
+                Text("Notifications show the new icon colour after you restart your device.")
             }
 
             Section {

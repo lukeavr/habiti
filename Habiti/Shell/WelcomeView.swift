@@ -55,8 +55,6 @@ struct WelcomeView: View {
     let ready: Bool
     /// The radius of the window's corners.
     let cornerRadius: CGFloat
-    /// Whether the welcome covers the top of the screen, where the clock is.
-    @Binding var isUp: Bool
     let finish: () -> Void
 
     static let arrival = 0.35
@@ -113,7 +111,6 @@ struct WelcomeView: View {
         } completion: {
             // A tap may have sent it away already.
             guard !leaving else { return }
-            isUp = true
             showsCurtain = false
             Task {
                 try? await Task.sleep(for: .seconds(Self.hold))
@@ -126,7 +123,6 @@ struct WelcomeView: View {
         guard !leaving else { return }
         leaving = true
         showsCurtain = false
-        isUp = false
         withAnimation(.easeIn(duration: Self.departure)) {
             cover = 0
         } completion: {

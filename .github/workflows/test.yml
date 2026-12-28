@@ -40,7 +40,7 @@ jobs:
   test:
     name: ${{ github.event_name != 'workflow_dispatch' && 'Quick check' || inputs.only && 'Chosen tests' || 'Full tests' }}
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -77,8 +77,9 @@ jobs:
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
 
       - name: Wait until the Mac is quiet
-        # Only for the full set, where a stall costs the most time.
-        if: github.event_name == 'workflow_dispatch' && !inputs.only
+        # For the full set, where a stall costs the most time, and for ReminderTapTests, because a busy
+        # simulator doesn't deliver notifications.
+        if: github.event_name == 'workflow_dispatch' && (!inputs.only || contains(inputs.only, 'ReminderTapTests'))
         run: scripts/wait-until-quiet.sh 300
 
       - name: Run the tests

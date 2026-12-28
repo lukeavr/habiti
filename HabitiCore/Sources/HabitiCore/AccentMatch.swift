@@ -277,8 +277,7 @@ extension FrostLevel {
 /// The clear frosting behind Habits (BG-09) and how text stays readable on it (BG-10).
 ///
 /// The image is hardly blurred, so its light and dark parts stay. The frosting isn't made stronger for the
-/// sake of the text. Instead the text is white or black, with a soft shade behind it, and the cards become
-/// a little more solid.
+/// sake of the text. Instead the text is white or black, and the cards become a little more solid.
 public struct ClearFrost: Sendable, Hashable, Codable {
     /// White over the image in Light mode, black in Dark mode.
     public var lightTint: Double
@@ -286,12 +285,6 @@ public struct ClearFrost: Sendable, Hashable, Codable {
     /// Whether text that sits on the wallpaper is white in Light mode too, as on the Home Screen. In Dark
     /// mode it always is.
     public var whiteText: Bool
-    /// The usual colour of the tinted image, for the accent line under the heading.
-    public var lightBackground: RGBColor
-    public var darkBackground: RGBColor
-    /// How strong the shade behind text has to be over the hardest part of the image.
-    public var lightShade: Double
-    public var darkShade: Double
     /// The opacity of the cards.
     public var lightCardOpacity: Double
     public var darkCardOpacity: Double
@@ -318,28 +311,10 @@ public struct ClearFrost: Sendable, Hashable, Codable {
         var dim = level.clearTint
         while dim < plan.darkTint, RGBColor.white.contrast(with: RGBColor.black.over(usual, opacity: dim)) < FrostPlan.textContrast { dim += 0.01 }
         darkTint = min(dim, max(plan.darkTint, level.clearTint))
-        lightBackground = RGBColor.white.over(usual, opacity: lightTint)
-        darkBackground = RGBColor.black.over(usual, opacity: darkTint)
-
-        lightShade = Self.shade(behind: whiteText ? .white : .black, over: .white.over(whiteText ? lightest : darkest, opacity: lightTint))
-        darkShade = Self.shade(behind: .white, over: .black.over(lightest, opacity: darkTint))
 
         let hardLight = RGBColor.white.over(darkest, opacity: lightTint), hardDark = RGBColor.black.over(lightest, opacity: darkTint)
         lightCardOpacity = Self.opacity { RGBColor.white.over(hardLight, opacity: $0).luminance >= plan.lightCard.luminance }
         darkCardOpacity = Self.opacity { FrostPlan.darkCardColor.over(hardDark, opacity: $0).luminance <= plan.darkCard.luminance }
-    }
-
-    /// The opacity of a black shade behind white text, or of a white one behind black text, that makes the
-    /// text readable.
-    static func shade(behind text: RGBColor, over background: RGBColor) -> Double {
-        let shade: RGBColor = text == .white ? .black : .white
-        var opacity = 0.0
-        while opacity < 0.9 {
-            let under = shade.over(background, opacity: opacity)
-            if text.over(under, opacity: textOpacity).contrast(with: under) >= FrostPlan.textContrast { break }
-            opacity += 0.02
-        }
-        return opacity
     }
 
     private static func opacity(_ isEnough: (Double) -> Bool) -> Double {
@@ -367,6 +342,8 @@ public struct FrostPlan: Sendable, Hashable, Codable {
     public static let secondaryOpacity = 0.75
     /// The opacity of the cards laid over the frosted image.
     public static let cardOpacity = 0.55
+    /// The opacity of the accent laid over the card of a completed habit.
+    public static let doneTint = 0.3
     /// The colour of a card in Dark mode before it is laid over the image.
     public static let darkCardColor = RGBColor(red: 0.17, green: 0.17, blue: 0.18)
 

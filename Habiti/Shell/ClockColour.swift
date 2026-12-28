@@ -5,7 +5,7 @@ import UIKit
 /// Makes the clock and the icons in the status bar white or black (BG-10).
 ///
 /// Left alone, iOS takes the colour from one of the three main screens, which can be one that is off to the
-/// side: after a visit to a Settings page the clock stayed black over a dark wallpaper on Habits. SwiftUI
+/// side: after a visit to a Settings page the clock could keep the colour of another screen. SwiftUI
 /// has no way to set only this colour. UIKit asks the window's root view controller for it, which SwiftUI
 /// makes, so that one controller gets its answer from here. Full-screen covers keep their own.
 struct ClockColour: UIViewRepresentable {

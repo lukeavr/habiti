@@ -233,14 +233,31 @@ final class ReminderScheduler: NSObject {
     /// reminders, whatever text it looked for (TRG-06).
     static let slotTitle = "Habiti"
 
+    /// A habit name as it is written in a reminder (NTF-08). iOS's spelling dictionaries tell an ordinary word
+    /// from a name. The signals for Shortcuts keep the name as it is, because automations look for their text.
+    static func inSentence(_ name: String) -> String {
+        NameInSentence.text(name) { word in
+            let checker = UITextChecker()
+            let available = UITextChecker.availableLanguages
+            let preferred = Locale.preferredLanguages.map { $0.replacingOccurrences(of: "-", with: "_") }
+            let languages = available.filter { language in
+                language.hasPrefix("en") || preferred.contains { $0.prefix(2) == language.prefix(2) }
+            }
+            let range = NSRange(location: 0, length: word.utf16.count)
+            return languages.contains {
+                checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: $0).location == NSNotFound
+            }
+        }
+    }
+
     func makeRequest(_ reminder: PlannedReminder, habits: [UUID: Habit], settings: AppSettings) -> UNNotificationRequest? {
         let content = UNMutableNotificationContent()
         switch reminder.kind {
         case .slot(let habitID, let day, let time):
             guard let habit = habits[habitID] else { return nil }
-            // NTF-01: "Time to Meditate."
+            // NTF-01, NTF-08: "Time to meditate."
             content.title = Self.slotTitle
-            content.body = String(localized: "Time to \(habit.name).")
+            content.body = String(localized: "Time to \(Self.inSentence(habit.name)).")
             content.sound = .default
             // NTF-04: grouped per habit in Notification Centre.
             content.threadIdentifier = habitID.uuidString
@@ -252,7 +269,7 @@ final class ReminderScheduler: NSObject {
         case .summary(_, let left, let ids):
             // EVE-01: "2 habits left today." with up to 3 habit names.
             content.title = String(localized: "\(left) habits left today.")
-            content.body = ids.compactMap { habits[$0]?.name }.formatted(.list(type: .and))
+            content.body = ids.compactMap { habits[$0].map { Self.inSentence($0.name) } }.formatted(.list(type: .and))
             content.sound = .default
             content.threadIdentifier = "summary"
         }
@@ -267,6 +284,18 @@ final class ReminderScheduler: NSObject {
         guard habit.rules.version(on: day).tracking.isMeasured else { return false }
         return (habit.tapBehaviour ?? settings.tapDefault) != .alwaysComplete
     }
+
+    #if DEBUG
+    /// Sends a reminder a few seconds after the app leaves the screen, for the screen tests that tap one.
+    func sendTestReminder() {
+        let content = UNMutableNotificationContent()
+        content.title = Self.slotTitle
+        content.body = "Test reminder"
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+        center.add(UNNotificationRequest(identifier: "test." + UUID().uuidString, content: content, trigger: trigger))
+    }
+    #endif
 
     // MARK: Snooze
 
@@ -312,45 +341,50 @@ final class ReminderScheduler: NSObject {
     }
 }
 
+/// These are the versions with a completion handler on purpose. With the `async` versions, Swift tells iOS
+/// that Habiti is done from a background thread. iOS then updates its picture of the app on that thread, and
+/// stops the app with "Call must be made on main thread" when a tap on a reminder opens it.
 extension ReminderScheduler: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
         // TRG-07: a signal stays quiet while Habiti is open too.
-        notification.request.identifier.hasPrefix(Self.signalPrefix) ? [.list] : [.banner, .list, .sound]
+        completionHandler(notification.request.identifier.hasPrefix(Self.signalPrefix) ? [.list] : [.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let action = response.actionIdentifier
-        let request = response.notification.request
-        let info = request.content.userInfo
-        let habitID = (info["habit"] as? String).flatMap(UUID.init(uuidString:))
-        let day = info["day"] as? Int
-        let slot = info["slot"] as? Int
-        let id = request.identifier
+        // Neither is used here again after it is handed to the main thread.
+        nonisolated(unsafe) let request = response.notification.request
+        nonisolated(unsafe) let done = completionHandler
+        Task { @MainActor in
+            await self.respond(to: action, request: request)
+            done()
+        }
+    }
+
+    private func respond(to action: String, request: UNNotificationRequest) async {
         if action.hasPrefix("snooze."), let snooze = ReminderPlanner.Snooze(rawValue: String(action.dropFirst("snooze.".count))) {
-            guard let plan = await snoozePlanOnMain(snooze, id: id),
+            guard let plan = snoozePlan(snooze, id: request.identifier),
                   let copy = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
             if let category = plan.category { copy.categoryIdentifier = category }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: plan.interval, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: plan.id, content: copy, trigger: trigger))
             return
         }
-        await handleOnMain(action: action, habitID: habitID, day: day, slot: slot)
-    }
-
-    @MainActor
-    private func snoozePlanOnMain(_ snooze: ReminderPlanner.Snooze, id: String) -> (interval: TimeInterval, category: String?, id: String)? {
-        snoozePlan(snooze, id: id)
-    }
-
-    @MainActor
-    private func handleOnMain(action: String, habitID: UUID?, day: Int?, slot: Int?) async {
-        await handle(action: action, habitID: habitID, dayNumber: day, slotMinutes: slot)
+        let info = request.content.userInfo
+        await handle(
+            action: action,
+            habitID: (info["habit"] as? String).flatMap(UUID.init(uuidString:)),
+            dayNumber: info["day"] as? Int,
+            slotMinutes: info["slot"] as? Int
+        )
     }
 }
 
