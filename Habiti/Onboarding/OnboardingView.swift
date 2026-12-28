@@ -170,7 +170,7 @@ struct OnboardingView: View {
                         .overlay(Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.white))
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Habiti").font(.subheadline.weight(.semibold))
-                        Text("Time to Meditate.").font(.subheadline)
+                        Text("Time to meditate.").font(.subheadline)
                     }
                 }
                 HStack(spacing: 8) {
@@ -184,7 +184,7 @@ struct OnboardingView: View {
             .padding(14)
             .background(Color.habitiCard, in: .rect(cornerRadius: 20))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Example notification: Time to Meditate, with Done and Snooze buttons."))
+            .accessibilityLabel(Text("Example notification: Time to meditate, with Done and Snooze buttons."))
             Text("Example notification")
                 .font(.caption)
                 .foregroundStyle(.secondary)

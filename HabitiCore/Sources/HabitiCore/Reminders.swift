@@ -22,7 +22,7 @@ public struct ReminderHabit: Sendable {
 /// One local notification to schedule (spec 5.1).
 public struct PlannedReminder: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
-        /// "Time to Meditate." for one timed slot (NTF-01).
+        /// "Time to meditate." for one timed slot (NTF-01).
         case slot(habitID: UUID, day: LocalDay, time: WallClockTime)
         /// "2 habits left today." (EVE-01). `names` holds up to 3 habit IDs, in sort order.
         case summary(day: LocalDay, left: Int, habitIDs: [UUID])

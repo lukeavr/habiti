@@ -17,8 +17,6 @@ struct HabitRow: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
-    @Environment(Appearance.self) private var appearance
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var dragOffset: CGFloat = 0
     @State private var celebration: (moment: FeedbackMoment, start: Date)?
     @State private var showPause = false
@@ -35,46 +33,31 @@ struct HabitRow: View {
         let fraction = quota.map { min(Double($0.doneCount) / Double(max($0.times, 1)), 1) } ?? rowFraction(progress: progress, measure: measure)
         let editable = LoggingWindow.canLog(day, today: today)
 
-        let trailing = trailingText(progress: progress, measure: measure, quota: quota)
+        let detail = detailText(progress: progress, measure: measure, quota: quota)
 
         HStack(spacing: 12) {
             HabitIconView(icon: habit.icon)
-            // At accessibility text sizes the row takes two lines, with the amount under the name (ACC-01).
-            VStack(alignment: .leading, spacing: 2) {
+            // The amount or the streak is under the name (DV-04).
+            VStack(alignment: .leading, spacing: 1) {
                 Text(habit.name)
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
-                if typeSize.isAccessibilitySize, let trailing {
-                    Text(trailing)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                if let detail {
+                    Text(detail)
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .foregroundStyle(Color.habitiSecondary)
+                        .multilineTextAlignment(.leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !typeSize.isAccessibilitySize, let trailing {
-                Text(trailing)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
-            }
             CompletionCircle(fraction: fraction, complete: rowDone)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
         .frame(minHeight: 56)
-        .background {
-            // Completed rows stay in place with a filled accent background (DV-05). Rows are
-            // content, so they use solid backgrounds rather than glass (LG-1).
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(rowDone && !appearance.showsWallpaper ? AnyShapeStyle(.clear) : AnyShapeStyle(Color.habitiHabitCard))
-                .overlay {
-                    if rowDone {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(HabitTint.color(for: habit).opacity(appearance.showsWallpaper ? 0.3 : 0.22))
-                    }
-                }
-        }
+        // Completed rows stay in place with a filled accent background (DV-05).
+        .habitCard(tint: rowDone ? HabitTint.color(for: habit) : nil)
         .contentShape(.rect(cornerRadius: 16))
         .overlay {
             // The row's celebration: ring burst or glass ripple (design Figure 3).
@@ -148,7 +131,7 @@ struct HabitRow: View {
 
     /// The amount for measured habits ("12 of 20 pages"), otherwise the perfect streak when it is
     /// 2 or more ("12 days") (DV-04).
-    private func trailingText(progress: OccurrenceProgress, measure: Measure?, quota: QuotaProgress?) -> String? {
+    private func detailText(progress: OccurrenceProgress, measure: Measure?, quota: QuotaProgress?) -> String? {
         // PAU-02: paused habits in "Not due today" read "Paused until 3 Jan".
         if let pause = habit.pause(on: day) {
             return Wording.paused(until: pause.endDay.map { LocalDay(number: $0) })
@@ -274,6 +257,9 @@ struct HabitRow: View {
 /// The completion circle: empty, a part-filled ring for partial or in progress, or filled with a
 /// tick when complete (DV-04).
 struct CompletionCircle: View {
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.isOverWallpaper) private var isOverWallpaper
+
     let fraction: Double
     let complete: Bool
     var size: CGFloat = 28
@@ -281,7 +267,8 @@ struct CompletionCircle: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.secondary.opacity(0.35), lineWidth: 2.5)
+                // Stronger over the wallpaper, where the card behind it isn't plain.
+                .stroke(appearance.showsWallpaper && isOverWallpaper ? Color.primary.opacity(0.4) : Color.secondary.opacity(0.35), lineWidth: 2.5)
             Circle()
                 .trim(from: 0, to: complete ? 1 : fraction)
                 .stroke(Color.habitiAccent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
@@ -299,4 +286,29 @@ struct CompletionCircle: View {
         .animation(.snappy, value: complete)
         .accessibilityHidden(true)
     }
+}
+
+/// The card behind a habit row and the row of an earlier day. Rows are content, so they use solid or frosted
+/// backgrounds rather than glass (LG-1).
+private struct HabitCard: ViewModifier {
+    let tint: Color?
+    @Environment(Appearance.self) private var appearance
+
+    func body(content: Content) -> some View {
+        content.background {
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            shape
+                .fill(tint != nil && !appearance.showsWallpaper ? AnyShapeStyle(.clear) : AnyShapeStyle(Color.habitiHabitCard))
+                .overlay {
+                    if let tint {
+                        shape.fill(tint.opacity(appearance.showsWallpaper ? 0.3 : 0.22))
+                    }
+                }
+        }
+    }
+}
+
+extension View {
+    /// - Parameter tint: The colour laid over the card once everything is done, or nil.
+    func habitCard(tint: Color?) -> some View { modifier(HabitCard(tint: tint)) }
 }

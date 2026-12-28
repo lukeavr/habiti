@@ -233,14 +233,31 @@ final class ReminderScheduler: NSObject {
     /// reminders, whatever text it looked for (TRG-06).
     static let slotTitle = "Habiti"
 
+    /// A habit name as it is written in a reminder (NTF-06). iOS's spelling dictionaries tell an ordinary word
+    /// from a name. The signals for Shortcuts keep the name as it is, because automations look for their text.
+    static func inSentence(_ name: String) -> String {
+        NameInSentence.text(name) { word in
+            let checker = UITextChecker()
+            let available = UITextChecker.availableLanguages
+            let preferred = Locale.preferredLanguages.map { $0.replacingOccurrences(of: "-", with: "_") }
+            let languages = available.filter { language in
+                language.hasPrefix("en") || preferred.contains { $0.prefix(2) == language.prefix(2) }
+            }
+            let range = NSRange(location: 0, length: word.utf16.count)
+            return languages.contains {
+                checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: $0).location == NSNotFound
+            }
+        }
+    }
+
     func makeRequest(_ reminder: PlannedReminder, habits: [UUID: Habit], settings: AppSettings) -> UNNotificationRequest? {
         let content = UNMutableNotificationContent()
         switch reminder.kind {
         case .slot(let habitID, let day, let time):
             guard let habit = habits[habitID] else { return nil }
-            // NTF-01: "Time to Meditate."
+            // NTF-01, NTF-06: "Time to meditate."
             content.title = Self.slotTitle
-            content.body = String(localized: "Time to \(habit.name).")
+            content.body = String(localized: "Time to \(Self.inSentence(habit.name)).")
             content.sound = .default
             // NTF-04: grouped per habit in Notification Centre.
             content.threadIdentifier = habitID.uuidString
@@ -252,7 +269,7 @@ final class ReminderScheduler: NSObject {
         case .summary(_, let left, let ids):
             // EVE-01: "2 habits left today." with up to 3 habit names.
             content.title = String(localized: "\(left) habits left today.")
-            content.body = ids.compactMap { habits[$0]?.name }.formatted(.list(type: .and))
+            content.body = ids.compactMap { habits[$0].map { Self.inSentence($0.name) } }.formatted(.list(type: .and))
             content.sound = .default
             content.threadIdentifier = "summary"
         }

@@ -79,6 +79,47 @@ final class M4aPolishTests: XCTestCase {
         screenshot(app, "111 Stopped between lines")
     }
 
+    /// DV-17: earlier days are one row. A tap opens one in place and closes the one that was open.
+    @MainActor
+    func testPastDays() throws {
+        continueAfterFailure = true
+        for background in [[], ["-darkWallpaper"]] {
+            let suffix = background.isEmpty ? "" : ", wallpaper"
+            let app = launch(["-longHistory"] + background)
+            _ = element(app, "banner.reminders").waitForExistence(timeout: 8)
+            drag(app, from: CGVector(dx: 0.95, dy: 0.45), to: CGVector(dx: 0.95, dy: 0.8), hold: 0.6)
+            sleep(2)
+            screenshot(app, "180 Earlier days" + suffix)
+            let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'day.past.'"))
+            func visible() -> [XCUIElement] {
+                rows.allElementsBoundByIndex.filter { $0.frame.minY > topBarEnd(app) && $0.frame.maxY < app.frame.height * 0.8 }
+                    .sorted { $0.frame.minY < $1.frame.minY }
+            }
+            let ids = visible().map(\.identifier)
+            guard ids.count >= 4 else { return XCTFail("Only \(ids.count) rows") }
+            XCTAssertTrue(element(app, "day.header.today").exists, "Closed days don't change the heading")
+
+            func tap(_ id: String, opens: Bool, _ name: String) {
+                let row = element(app, id)
+                let place = row.frame.minY
+                row.tap()
+                sleep(2)
+                screenshot(app, "181 \(name)" + suffix)
+                XCTAssertEqual(row.value as? String, opens ? "Expanded" : "Collapsed", name)
+                XCTAssertEqual(row.frame.minY, place, accuracy: 2, "The row moved: \(name)")
+                XCTAssertEqual(element(app, "day.header.today").exists, !opens, "The heading: \(name)")
+            }
+            tap(ids[1], opens: true, "Opened a day")
+            // The day below it may be off the screen now, so the one above is next.
+            tap(ids[0], opens: true, "Opened the day above")
+            XCTAssertNotEqual(element(app, ids[1]).exists ? element(app, ids[1]).value as? String : nil, "Expanded")
+            tap(ids[0], opens: false, "Closed it")
+            // A day that is open above the one that is tapped.
+            tap(ids[2], opens: true, "Opened a lower day")
+            tap(ids[2], opens: false, "Closed the lower day")
+        }
+    }
+
     /// HAP-06, HAP-07: ticks while a finger scrolls each view, one tap on a date line, and none for a jump.
     @MainActor
     func testScrollHaptics() throws {
