@@ -63,6 +63,11 @@ enum HeatMapColour {
         overview.dueCount == 0 ? Color(.quaternarySystemFill) : fill(overview.shading)
     }
 
+    /// The outline of today. On a filled day the accent colour wouldn't show.
+    @MainActor static func outline(_ overview: DayOverview) -> Color {
+        overview.dueCount > 0 && overview.shading == .all ? .primary : .habitiAccent
+    }
+
     @MainActor static func fill(_ cell: HabitDayCell) -> Color {
         switch cell {
         case .notDue: return Color(.quaternarySystemFill)
@@ -70,6 +75,38 @@ enum HeatMapColour {
         case .partial: return fill(.most)
         case .complete: return fill(.all)
         }
+    }
+}
+
+/// The card behind each week, month and year (WK-04): the same frosting as the habit rows of Day view, so that
+/// the shading and the text don't depend on the part of the wallpaper behind them.
+private struct PeriodCard: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(14)
+            .background(Color.habitiHabitCard, in: .rect(cornerRadius: 22, style: .continuous))
+            .onCard()
+    }
+}
+
+/// What the shading means, above the days of Month and Year view.
+private struct ShadingKey: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("None").padding(.trailing, 2)
+            ForEach([DayScore.Shading.none, .some, .most, .all], id: \.self) { shading in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(HeatMapColour.fill(shading))
+                    .frame(width: 12, height: 12)
+            }
+            Text("All done").padding(.leading, 2)
+        }
+        .font(.caption2.weight(.medium))
+        .foregroundStyle(Color.habitiSecondary)
+        .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // VoiceOver reads how many habits were done on each day.
+        .accessibilityHidden(true)
     }
 }
 
@@ -129,15 +166,16 @@ private struct OverviewList: View {
             let bar = sizeClass == .compact ? RootView.barInset : 0
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: period == .week ? 28 : 32) {
+                    LazyVStack(spacing: 16) {
                         ForEach(ids, id: \.self) { id in
                             Group {
                                 switch period {
                                 case .week: WeekBars(start: LocalDay(number: id), today: today)
                                 case .month: MonthHeatMap(month: CalendarMonth(id: id), today: today)
-                                case .day, .year: YearHeatMap(year: id, today: today, isFirst: id == ids.first)
+                                case .day, .year: YearHeatMap(year: id, today: today)
                                 }
                             }
+                            .modifier(PeriodCard())
                             .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
                                 let frame = proxy.frame(in: .global)
                                 return frame.minY...max(frame.maxY, frame.minY)
@@ -230,8 +268,8 @@ private struct DayCallout: ViewModifier {
     }
 }
 
-/// One week: seven bars filled to the day score, with the dates below (WK-01, WK-03). At accessibility
-/// text sizes the bars become a list (ACC-01).
+/// One week: seven bars filled to the day score, with the dates above and the days below (WK-01, WK-03). At
+/// accessibility text sizes the bars become a list (ACC-01).
 private struct WeekBars: View {
     let start: LocalDay
     let today: LocalDay
@@ -255,11 +293,11 @@ private struct WeekBars: View {
                         HStack {
                             Text(Wording.shortDate(day))
                             Spacer(minLength: 8)
-                            Text(score(overview)).foregroundStyle(Color.habitiOnWallpaper)
+                            Text(score(overview)).foregroundStyle(Color.habitiSecondary)
                         }
                         VStack(alignment: .leading) {
                             Text(Wording.shortDate(day))
-                            Text(score(overview)).foregroundStyle(Color.habitiOnWallpaper)
+                            Text(score(overview)).foregroundStyle(Color.habitiSecondary)
                         }
                     }
                     .font(.body.weight(day == today ? .bold : .regular))
@@ -280,49 +318,82 @@ private struct WeekBars: View {
     }
 
     private var bars: some View {
-        VStack(spacing: 10) {
+        let days = (0..<7).map { store.overview(of: start.adding(days: $0), today: today) }
+        let perfect = days.count(where: \.isPerfect)
+        return VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    dates
+                    Spacer(minLength: 8)
+                    if perfect > 0 { perfectDays(perfect) }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    dates
+                    if perfect > 0 { perfectDays(perfect) }
+                }
+            }
             HStack(spacing: 8) {
-                ForEach(0..<7, id: \.self) { index in
-                    let day = start.adding(days: index)
-                    let overview = store.overview(of: day, today: today)
-                    VStack(spacing: 8) {
+                ForEach(days, id: \.day) { overview in
+                    VStack(spacing: 6) {
                         bar(overview)
-                        Text(Wording.weekdayLetter(day.weekday))
-                            .font(.footnote.weight(day == today ? .bold : .medium))
-                            .foregroundStyle(day == today ? Color.primary : Color.habitiOnWallpaper)
-                            .wallpaperShade()
+                        VStack(spacing: 1) {
+                            Text(Wording.weekdayLetter(overview.day.weekday))
+                                .font(.caption.weight(overview.day == today ? .bold : .medium))
+                                .foregroundStyle(overview.day == today ? Color.primary : Color.habitiSecondary)
+                            Text(verbatim: "\(overview.day.day)")
+                                .font(.footnote.weight(overview.day == today ? .bold : .semibold).monospacedDigit())
+                        }
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                     .frame(maxWidth: .infinity)
                     .modifier(DayCallout(overview: overview, today: today))
                 }
             }
-            Text(Wording.dayRange(start...start.adding(days: 6)))
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Color.habitiOnWallpaper)
-                .wallpaperShade()
         }
     }
 
+    private var dates: some View {
+        Text(Wording.dayRange(start...start.adding(days: 6)))
+            .font(.subheadline.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func perfectDays(_ count: Int) -> some View {
+        Text("\(count) perfect days")
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Color.habitiSecondary)
+    }
+
+    private static let barHeight: CGFloat = 232
+
     private func bar(_ overview: DayOverview) -> some View {
-        let future = overview.day > today
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return GeometryReader { geometry in
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                Rectangle()
-                    .fill(HeatMapColour.fill(overview.shading))
-                    .frame(height: geometry.size.height * (overview.score ?? 0))
+        let filled = Self.barHeight * (overview.score ?? 0)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Rectangle()
+                .fill(HeatMapColour.fill(overview.shading))
+                .frame(height: filled)
+        }
+        .frame(height: Self.barHeight)
+        .background(Color.habitiAccent.opacity(overview.dueCount == 0 ? 0.04 : 0.1))
+        .overlay(alignment: .bottom) {
+            if overview.dueCount > 0 {
+                // Just above the filled part, or at the top of it when there is no room.
+                let isInside = filled > Self.barHeight - 26
+                Text(verbatim: "\(overview.doneCount)/\(overview.dueCount)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(isInside && overview.shading == .all ? Color.white : Color.primary)
+                    .frame(height: 20)
+                    .padding(.bottom, isInside ? filled - 24 : filled + 2)
             }
         }
-        .frame(height: 260)
-        .background(future ? Color.clear : Color.habitiAccent.opacity(overview.dueCount == 0 ? 0.04 : 0.1))
         .clipShape(shape)
         .overlay {
-            if overview.day == today {
-                shape.strokeBorder(Color.habitiAccent, lineWidth: 2)
-            } else {
-                shape.strokeBorder(Color(.separator), lineWidth: 1)
-            }
+            if overview.day == today { shape.strokeBorder(HeatMapColour.outline(overview), lineWidth: 2) }
         }
         .animation(.snappy, value: overview.score)
     }
@@ -363,8 +434,7 @@ struct WeekdayLetters: View {
             ForEach(Wording.orderedWeekdays, id: \.self) { weekday in
                 Text(Wording.weekdayLetter(weekday))
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.habitiOnWallpaper)
-                    .wallpaperShade()
+                    .foregroundStyle(Color.habitiSecondary)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -383,10 +453,17 @@ private struct MonthHeatMap: View {
         let nothingDue = (0...days.lowerBound.days(until: days.upperBound))
             .allSatisfy { store.overview(of: days.lowerBound.adding(days: $0), today: today).dueCount == 0 }
         VStack(alignment: .leading, spacing: 10) {
-            Text(month.label)
-                .font(.headline)
-                .wallpaperShade()
-                .accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    label
+                    Spacer(minLength: 8)
+                    ShadingKey()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    label
+                    ShadingKey()
+                }
+            }
             WeekdayLetters()
             MonthGrid(month: month) { day in
                 cell(store.overview(of: day, today: today))
@@ -394,17 +471,22 @@ private struct MonthHeatMap: View {
             if nothingDue {
                 Text("No habits were due in this period.")
                     .font(.footnote)
-                    .foregroundStyle(Color.habitiOnWallpaper)
-                    .wallpaperShade()
+                    .foregroundStyle(Color.habitiSecondary)
             }
         }
+    }
+
+    private var label: some View {
+        Text(month.label)
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func cell(_ overview: DayOverview) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return shape
             .fill(overview.day > today ? Color.clear : HeatMapColour.fill(overview))
-            .frame(height: 48)
+            .frame(height: 44)
             .overlay {
                 Text(verbatim: "\(overview.day.day)")
                     .font(.subheadline.weight(.medium).monospacedDigit())
@@ -415,13 +497,13 @@ private struct MonthHeatMap: View {
                     .foregroundStyle(numberColour(overview))
             }
             .overlay {
-                if overview.day == today { shape.strokeBorder(Color.primary, lineWidth: 2) }
+                if overview.day == today { shape.strokeBorder(HeatMapColour.outline(overview), lineWidth: 2) }
             }
             .modifier(DayCallout(overview: overview, today: today))
     }
 
     private func numberColour(_ overview: DayOverview) -> Color {
-        if overview.day > today { return .secondary }
+        if overview.day > today { return .habitiSecondary }
         return overview.dueCount > 0 && overview.shading == .all ? .white : .primary
     }
 }
@@ -430,8 +512,6 @@ private struct MonthHeatMap: View {
 private struct YearHeatMap: View {
     let year: Int
     let today: LocalDay
-    /// The first year has no line above it.
-    let isFirst: Bool
     @Environment(HabitStore.self) private var store
     @Environment(ShellState.self) private var shell
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -448,13 +528,11 @@ private struct YearHeatMap: View {
 
     var body: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: columnCount)
-        VStack(alignment: .leading, spacing: 20) {
-            // The heading names the year, so the years are only separated by a line (NAV-08). VoiceOver
-            // still announces each one.
-            Rectangle()
-                .fill(isFirst ? AnyShapeStyle(.clear) : AnyShapeStyle(.separator))
-                .frame(height: 1)
-                .accessibilityElement()
+        VStack(alignment: .leading, spacing: 12) {
+            // The heading names the year, so the card doesn't (NAV-08). VoiceOver still announces each one.
+            ShadingKey()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: "\(year)"))
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: columns, spacing: 18) {
@@ -470,10 +548,8 @@ private struct YearHeatMap: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(month.shortTitle)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.habitiOnWallpaper)
-                .wallpaperShade()
             // A single drawing for each month: 365 separate views would make scrolling slow.
-            MiniMonth(month: month, today: today, colours: colours(month)) { day in
+            MiniMonth(month: month, today: today, colours: colours(month), outline: HeatMapColour.outline(store.overview(of: today, today: today))) { day in
                 shell.openDay(day)
             }
         }
@@ -504,6 +580,8 @@ private struct MiniMonth: View {
     let today: LocalDay
     /// One colour for each day so far. Days still to come are drawn as an outline.
     let colours: [Color]
+    /// The outline of today.
+    let outline: Color
     let open: (LocalDay) -> Void
 
     private static let gap: CGFloat = 2
@@ -523,7 +601,7 @@ private struct MiniMonth: View {
                         context.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: cell * 0.22), with: .color(Color(.separator)), lineWidth: 0.5)
                     }
                     if month.first.adding(days: index) == today {
-                        context.stroke(Path(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: cell * 0.22), with: .color(.primary), lineWidth: 1.5)
+                        context.stroke(Path(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: cell * 0.22), with: .color(outline), lineWidth: 1.5)
                     }
                 }
             }

@@ -196,16 +196,15 @@ final class Appearance {
         return matchedUIColor
     }
 
-    /// The accent for small text straight on the background of Habits, such as the line under the heading:
-    /// a darker or lighter shade of it where the accent itself is hard to read (NAV-08).
-    ///
-    /// - Parameter scheme: Light or Dark mode, not the colours that text on the wallpaper has (BG-10).
+    /// The accent for the line under the heading of Habits: a darker or lighter shade of it where the accent
+    /// itself is hard to read on the top bar (NAV-08).
     func textAccent(_ scheme: ColorScheme) -> Color {
-        let clear = showsWallpaper ? details?.plan.clear : nil
-        let isWhite = usesWhiteText(scheme)
-        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isWhite ? .dark : .light)))
-        let background = scheme == .dark ? clear?.darkBackground ?? .black : clear?.lightBackground ?? .white
-        return Color(uiColor: own.readable(on: background, besides: isWhite ? .white : .black).uiColor)
+        let isDark = scheme == .dark
+        let own = RGBColor(accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)))
+        let plan = showsWallpaper ? details?.plan : nil
+        let card = isDark ? plan?.darkCard : plan?.lightCard
+        let background = card.map { own.over($0, opacity: FrostPlan.doneTint) } ?? (isDark ? .black : .white)
+        return Color(uiColor: own.readable(on: background, besides: isDark ? .white : .black).uiColor)
     }
 
     /// The colour matched to the current image. An almost grey image gives Graphite.

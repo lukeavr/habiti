@@ -123,6 +123,13 @@ struct TriggerTests {
         #expect(sent.texts.isEmpty)
     }
 
+    /// NTF-08: with iOS's own dictionaries.
+    @Test(arguments: [("Brush teeth", "brush teeth"), ("Meditate", "meditate"), ("Drink water", "drink water"),
+                      ("Duolingo", "Duolingo"), ("Spanish", "Spanish"), ("YouTube", "YouTube")])
+    func namesInReminders(name: String, expected: String) {
+        #expect(ReminderScheduler.inSentence(name) == expected)
+    }
+
     /// TRG-06: iOS seems to run an automation with a title filter for a notification without a title.
     @Test func remindersHaveATitle() throws {
         let (store, _) = try make()
@@ -135,7 +142,8 @@ struct TriggerTests {
         let time = try #require(WallClockTime(hour: 8, minute: 0))
         let reminder = content(.slot(habitID: read.id, day: store.today, time: time))
         #expect(reminder?.title == "Habiti")
-        #expect(reminder?.body == "Time to Read.")
+        #expect(reminder?.body == "Time to read.")
         #expect(content(.summary(day: store.today, left: 2, habitIDs: [read.id]))?.title == "2 habits left today.")
+        #expect(content(.summary(day: store.today, left: 2, habitIDs: [read.id]))?.body == "read")
     }
 }
