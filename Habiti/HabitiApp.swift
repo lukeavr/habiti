@@ -69,6 +69,13 @@ final class AppEnvironment {
         }
         #endif
         reminders.attach(store: store, settings: settings, shell: shell)
+        #if DEBUG
+        if arguments.contains("-testReminder") {
+            NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [reminders] _ in
+                MainActor.assumeIsolated { reminders.sendTestReminder() }
+            }
+        }
+        #endif
         store.onChange = { [reminders, widgets] in
             reminders.refresh()
             widgets.refresh()

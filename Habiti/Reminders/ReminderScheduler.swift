@@ -268,6 +268,18 @@ final class ReminderScheduler: NSObject {
         return (habit.tapBehaviour ?? settings.tapDefault) != .alwaysComplete
     }
 
+    #if DEBUG
+    /// Sends a reminder a few seconds after the app leaves the screen, for the screen tests that tap one.
+    func sendTestReminder() {
+        let content = UNMutableNotificationContent()
+        content.title = Self.slotTitle
+        content.body = "Test reminder"
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+        center.add(UNNotificationRequest(identifier: "test." + UUID().uuidString, content: content, trigger: trigger))
+    }
+    #endif
+
     // MARK: Snooze
 
     /// When a snoozed reminder comes back, and the category it should use, or nil if the snooze
@@ -312,45 +324,50 @@ final class ReminderScheduler: NSObject {
     }
 }
 
+/// These are the versions with a completion handler on purpose. With the `async` versions, Swift tells iOS
+/// that Habiti is done from a background thread. iOS then updates its picture of the app on that thread, and
+/// stops the app with "Call must be made on main thread" when a tap on a reminder opens it.
 extension ReminderScheduler: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
         // TRG-07: a signal stays quiet while Habiti is open too.
-        notification.request.identifier.hasPrefix(Self.signalPrefix) ? [.list] : [.banner, .list, .sound]
+        completionHandler(notification.request.identifier.hasPrefix(Self.signalPrefix) ? [.list] : [.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let action = response.actionIdentifier
-        let request = response.notification.request
-        let info = request.content.userInfo
-        let habitID = (info["habit"] as? String).flatMap(UUID.init(uuidString:))
-        let day = info["day"] as? Int
-        let slot = info["slot"] as? Int
-        let id = request.identifier
+        // Neither is used here again after it is handed to the main thread.
+        nonisolated(unsafe) let request = response.notification.request
+        nonisolated(unsafe) let done = completionHandler
+        Task { @MainActor in
+            await self.respond(to: action, request: request)
+            done()
+        }
+    }
+
+    private func respond(to action: String, request: UNNotificationRequest) async {
         if action.hasPrefix("snooze."), let snooze = ReminderPlanner.Snooze(rawValue: String(action.dropFirst("snooze.".count))) {
-            guard let plan = await snoozePlanOnMain(snooze, id: id),
+            guard let plan = snoozePlan(snooze, id: request.identifier),
                   let copy = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
             if let category = plan.category { copy.categoryIdentifier = category }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: plan.interval, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: plan.id, content: copy, trigger: trigger))
             return
         }
-        await handleOnMain(action: action, habitID: habitID, day: day, slot: slot)
-    }
-
-    @MainActor
-    private func snoozePlanOnMain(_ snooze: ReminderPlanner.Snooze, id: String) -> (interval: TimeInterval, category: String?, id: String)? {
-        snoozePlan(snooze, id: id)
-    }
-
-    @MainActor
-    private func handleOnMain(action: String, habitID: UUID?, day: Int?, slot: Int?) async {
-        await handle(action: action, habitID: habitID, dayNumber: day, slotMinutes: slot)
+        let info = request.content.userInfo
+        await handle(
+            action: action,
+            habitID: (info["habit"] as? String).flatMap(UUID.init(uuidString:)),
+            dayNumber: info["day"] as? Int,
+            slotMinutes: info["slot"] as? Int
+        )
     }
 }
 
