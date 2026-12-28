@@ -255,7 +255,11 @@ struct DayView: View {
             .modifier(WhileOnHabits {
                 await open(earliest: earliest, today: today, proxy: proxy)
             })
-            .modifier(ScrollTicks())
+            // Faster over the rows of closed days than over the habits of an open one.
+            .modifier(ScrollTicks {
+                let day = dayStarts.atTop
+                return day == today || day != nil && day == openDay ? .open : .closedDays
+            })
             .onChange(of: shell.dayRequest) {
                 guard isSettled else { return }
                 showRequestedDay(earliest: earliest, today: today, proxy: proxy)

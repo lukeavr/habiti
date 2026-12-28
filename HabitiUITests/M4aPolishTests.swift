@@ -106,11 +106,13 @@ final class M4aPolishTests: XCTestCase {
         let top = element(app, "day.line.today").frame.minY - lineInset
         let taps = element(app, "hapticCount")
         func tapCount() -> Int { taps.label.split(separator: " ").compactMap { Int($0) }.last ?? -1 }
+        func tickCount() -> Int { taps.label.split(separator: " ").compactMap { Int($0) }.first ?? -1 }
         let open = element(app, pastDay(2)), below = element(app, pastDay(1))
         func gap(_ row: XCUIElement) -> CGFloat { row.frame.minY - top }
 
         scroll(app, by: 170)
         XCTAssertEqual(tapCount(), 1, "Settled on a closed day")
+        XCTAssertGreaterThanOrEqual(tickCount(), 4, "Closed days tick fast")
         open.tap()
         sleep(2)
         XCTAssertEqual(open.value as? String, "Expanded")
@@ -121,7 +123,9 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertEqual(tapCount(), 2)
         screenshot(app, "182 Settled on an open day")
 
+        let before = tickCount()
         scroll(app, by: -230)
+        XCTAssertTrue((2...4).contains(tickCount() - before), "An open day ticks at the slower pace: \(tickCount() - before)")
         XCTAssertLessThan(gap(open), -150, "In the middle of the open day it stays where the finger left it")
         XCTAssertEqual(tapCount(), 2, "Between two days there is no tap")
 
@@ -226,8 +230,9 @@ final class M4aPolishTests: XCTestCase {
         XCTAssertEqual(tapped.last, 1, "Back on the Today line, then \(count())")
         pull(from: 0.4, to: 0.75)
         let day = count()
-        XCTAssertGreaterThan(day[0], 2)
-        XCTAssertLessThan(day[0], 12)
+        // About 300 points over closed days, with a tick for every 28.
+        XCTAssertGreaterThan(day[0], 7)
+        XCTAssertLessThan(day[0], 15)
         XCTAssertEqual(day[1], 2, "It settles on an earlier day")
         element(app, "tab.habits").tap()
         sleep(2)

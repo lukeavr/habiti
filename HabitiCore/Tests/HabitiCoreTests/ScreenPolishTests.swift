@@ -87,9 +87,29 @@ struct GlideStartTests {
 @Suite("Ticks while scrolling (HAP-06, M4-88)")
 struct ScrollTickerTests {
     /// The ticks of a list that moves at one speed, seen 120 times a second.
-    private func ticks(speed: Double, seconds: Double) -> Int {
+    private func ticks(speed: Double, seconds: Double, pace: ScrollTicker.Pace = .open) -> Int {
         var ticker = ScrollTicker()
-        return (0...Int(seconds * 120)).filter { ticker.move(to: 5_000 - speed * Double($0) / 120, at: Double($0) / 120) }.count
+        return (0...Int(seconds * 120)).filter { ticker.move(to: 5_000 - speed * Double($0) / 120, at: Double($0) / 120, pace: pace) }.count
+    }
+
+    @Test("Over closed days the ticks are more than twice as fast, at every speed", arguments: [100.0, 300, 600, 1_200, 5_000])
+    func closedDays(speed: Double) {
+        let open = ticks(speed: speed, seconds: 4), closed = ticks(speed: speed, seconds: 4, pace: .closedDays)
+        #expect(Double(closed) >= 1.9 * Double(open), "\(closed) and \(open)")
+        #expect(closed <= 4 * 25 + 1)
+    }
+
+    @Test("Over closed days, too, the ticks follow the speed")
+    func closedDaysFollowTheSpeed() {
+        let counts = [100.0, 200, 400].map { ticks(speed: $0, seconds: 4, pace: .closedDays) }
+        #expect((13...15).contains(counts[0]) && (27...29).contains(counts[1]) && (55...58).contains(counts[2]), "\(counts)")
+    }
+
+    @Test("From closed days into an open one, the ticks slow down at once")
+    func changesPace() {
+        var ticker = ScrollTicker()
+        let ticks = (0...500).filter { ticker.move(to: Double($0), at: Double($0) / 100, pace: $0 < 140 ? .closedDays : .open) }
+        #expect(ticks == [28, 56, 84, 112, 184, 256, 328, 400, 472])
     }
 
     @Test("One tick for every 72 points, in both directions")
