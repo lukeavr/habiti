@@ -292,23 +292,50 @@ struct CompletionCircle: View {
 /// backgrounds rather than glass (LG-1).
 private struct HabitCard: ViewModifier {
     let tint: Color?
+
+    func body(content: Content) -> some View {
+        content.background { HabitFrost(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: tint) }
+    }
+}
+
+/// The surface of that card. The top bar of Habits has it too, over the wallpaper (NAV-08).
+private struct HabitFrost<S: Shape>: View {
+    let shape: S
+    let tint: Color?
+    @Environment(Appearance.self) private var appearance
+
+    var body: some View {
+        shape
+            .fill(tint != nil && !appearance.showsWallpaper ? AnyShapeStyle(.clear) : AnyShapeStyle(Color.habitiHabitCard))
+            .overlay {
+                if let tint {
+                    shape.fill(tint.opacity(appearance.showsWallpaper ? FrostPlan.doneTint : 0.22))
+                }
+            }
+    }
+}
+
+/// The top bar of Habits: over the wallpaper it has the frosting of a completed habit, up to the top of the
+/// screen, and the text colours of the cards (NAV-08).
+private struct HabitsBar: ViewModifier {
     @Environment(Appearance.self) private var appearance
 
     func body(content: Content) -> some View {
-        content.background {
-            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-            shape
-                .fill(tint != nil && !appearance.showsWallpaper ? AnyShapeStyle(.clear) : AnyShapeStyle(Color.habitiHabitCard))
-                .overlay {
-                    if let tint {
-                        shape.fill(tint.opacity(appearance.showsWallpaper ? 0.3 : 0.22))
-                    }
+        content
+            .background {
+                if appearance.showsWallpaper {
+                    HabitFrost(shape: Rectangle(), tint: .habitiAccent)
+                        .ignoresSafeArea(edges: [.top, .horizontal])
+                        .accessibilityHidden(true)
                 }
-        }
+            }
+            .onCard()
     }
 }
 
 extension View {
     /// - Parameter tint: The colour laid over the card once everything is done, or nil.
     func habitCard(tint: Color?) -> some View { modifier(HabitCard(tint: tint)) }
+
+    func habitsBar() -> some View { modifier(HabitsBar()) }
 }

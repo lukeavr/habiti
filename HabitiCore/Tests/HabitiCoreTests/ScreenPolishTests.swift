@@ -184,6 +184,21 @@ struct ClearFrostTests {
         }
     }
 
+    @Test("Text stays readable on the top bar, with the tint of a completed habit", arguments: FrostLevel.allCases)
+    func topBar(level: FrostLevel) throws {
+        for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {
+            let pixels = image(a, b)
+            let plan = FrostPlan(pixels: pixels, width: 64, level: level)
+            guard let accent = AccentMatcher.accent(pixels: pixels, frost: plan) else { continue }
+            let light = accent.light.over(plan.lightCard, opacity: FrostPlan.doneTint)
+            #expect(RGBColor.black.contrast(with: light) >= 4.5)
+            #expect(accent.light.readable(on: light, besides: .black).contrast(with: light) >= 4.45)
+            let dark = accent.dark.over(plan.darkCard, opacity: FrostPlan.doneTint)
+            #expect(RGBColor.white.contrast(with: dark) >= 4.5)
+            #expect(accent.dark.readable(on: dark, besides: .white).contrast(with: dark) >= 4.45)
+        }
+    }
+
     @Test("The matched accent also stands out on the cards on Habits")
     func accent() throws {
         let orange = RGBColor(red: 0.95, green: 0.55, blue: 0.2)

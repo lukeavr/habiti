@@ -286,9 +286,6 @@ public struct ClearFrost: Sendable, Hashable, Codable {
     /// Whether text that sits on the wallpaper is white in Light mode too, as on the Home Screen. In Dark
     /// mode it always is.
     public var whiteText: Bool
-    /// The usual colour of the tinted image, for the accent line under the heading.
-    public var lightBackground: RGBColor
-    public var darkBackground: RGBColor
     /// How strong the shade behind text has to be over the hardest part of the image.
     public var lightShade: Double
     public var darkShade: Double
@@ -318,8 +315,6 @@ public struct ClearFrost: Sendable, Hashable, Codable {
         var dim = level.clearTint
         while dim < plan.darkTint, RGBColor.white.contrast(with: RGBColor.black.over(usual, opacity: dim)) < FrostPlan.textContrast { dim += 0.01 }
         darkTint = min(dim, max(plan.darkTint, level.clearTint))
-        lightBackground = RGBColor.white.over(usual, opacity: lightTint)
-        darkBackground = RGBColor.black.over(usual, opacity: darkTint)
 
         lightShade = Self.shade(behind: whiteText ? .white : .black, over: .white.over(whiteText ? lightest : darkest, opacity: lightTint))
         darkShade = Self.shade(behind: .white, over: .black.over(lightest, opacity: darkTint))
@@ -367,6 +362,8 @@ public struct FrostPlan: Sendable, Hashable, Codable {
     public static let secondaryOpacity = 0.75
     /// The opacity of the cards laid over the frosted image.
     public static let cardOpacity = 0.55
+    /// The opacity of the accent laid over the card of a completed habit.
+    public static let doneTint = 0.3
     /// The colour of a card in Dark mode before it is laid over the image.
     public static let darkCardColor = RGBColor(red: 0.17, green: 0.17, blue: 0.18)
 

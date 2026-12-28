@@ -192,7 +192,6 @@ struct RootView: View {
     @State private var showOnboarding = false
     /// The welcome covers the app from the first frame of a fresh open (LCH-01, LCH-02).
     @State private var showWelcome = AppEnvironment.shared.showsWelcome
-    @State private var isWelcomeUp = false
     @State private var didLaunch = false
     /// Where the screens are. This view never reads their places while drawing, so it isn't drawn again for every
     /// frame of a swipe (NAV-15).
@@ -239,7 +238,7 @@ struct RootView: View {
                 CornerProbe { motion.cornerRadius = $0 }
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
-                ClockColour(isWhite: hasWhiteClock)
+                ClockColour(isWhite: colorScheme == .dark)
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .top) { SwipeMeterLabel(meter: motion.meter) }
@@ -263,7 +262,7 @@ struct RootView: View {
         .overlay {
             if showWelcome {
                 WelcomeView(
-                    greeting: settings.greeting, ready: shell.dayReady, cornerRadius: motion.cornerRadius, isUp: $isWelcomeUp
+                    greeting: settings.greeting, ready: shell.dayReady, cornerRadius: motion.cornerRadius
                 ) {
                     showWelcome = false
                 }
@@ -393,11 +392,6 @@ struct RootView: View {
     }
 
     // MARK: Pager
-
-    /// Whether the clock is white, like the text below it.
-    private var hasWhiteClock: Bool {
-        shell.selection == .habits && shell.habitsPath.isEmpty && !isWelcomeUp ? appearance.usesWhiteText(colorScheme) : colorScheme == .dark
-    }
 
     private func pagerFrame(_ geometry: GeometryProxy) -> PagerFrame {
         PagerFrame(
