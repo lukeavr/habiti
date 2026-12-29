@@ -80,7 +80,8 @@ public struct TriggerProgress: Sendable, Equatable {
     public var day: LocalDay
     /// The habits that are complete today.
     public var completedHabits: Set<UUID>
-    /// The same number as Get Completion for Today (TRG-04). Nil when nothing is due.
+    /// The share of today that is done, with partly done habits counted for their part (TRG-04). Only the
+    /// triggers use it: everything else counts completed habits. Nil when nothing is due.
     public var percentage: Int?
 
     public init(day: LocalDay, completedHabits: Set<UUID>, percentage: Int?) {
@@ -94,8 +95,20 @@ public struct TriggerProgress: Sendable, Equatable {
         self.init(
             day: day,
             completedHabits: Set(habits.filter { $0.history.progress(on: day).isComplete }.map(\.id)),
-            percentage: Statistics.completion(of: habits, range: day...day, today: day).percentage
+            percentage: Self.percentage(of: habits.filter { $0.counts(on: day, today: day) }.map { habit in
+                habit.history.progress(on: day).share(measure: habit.history.rules.version(on: day).tracking.measure)
+            })
         )
+    }
+
+    /// The average share as a whole percentage. It rounds as Get Completion does, so completed habits alone
+    /// give the same number, but it is 100 only when everything is complete.
+    static func percentage(of shares: [Double]) -> Int? {
+        guard !shares.isEmpty else { return nil }
+        let exact = 100 * shares.reduce(0, +) / Double(shares.count)
+        // Takes out the tiny errors of adding fractions, such as 3 × 1/3, before rounding.
+        let rounded = Int(((exact * 1_000_000).rounded() / 1_000_000).rounded(.toNearestOrEven))
+        return shares.allSatisfy { $0 >= 1 } ? 100 : min(rounded, 99)
     }
 
     func hasReached(_ event: ShortcutTrigger.Event) -> Bool {
@@ -125,14 +138,16 @@ public struct ShortcutTriggers: Sendable, Equatable, Codable {
 
     // MARK: Sending
 
-    /// Called when a habit has just become complete for today. Returns the triggers to send a signal for:
-    /// the habit's own first, then the percentages from low to high. Each event counts once a day (TRG-02,
-    /// TRG-03).
-    public mutating func completed(_ habit: UUID, progress: TriggerProgress) -> [ShortcutTrigger] {
+    /// Called when more of a habit has been done today. Returns the triggers to send a signal for: the habit's
+    /// own first, if it has just become complete, then the percentages from low to high. Each event counts
+    /// once a day (TRG-02, TRG-03).
+    ///
+    /// - Parameter completes: Whether the habit has just become complete, rather than partly done.
+    public mutating func logged(_ habit: UUID, completes: Bool, progress: TriggerProgress) -> [ShortcutTrigger] {
         startDay(progress.day)
         let reached = all
             .filter { $0.isOn && !counted.contains($0.event) && progress.hasReached($0.event) }
-            .filter { $0.habitID == nil || $0.habitID == habit }
+            .filter { $0.habitID == nil || (completes && $0.habitID == habit) }
             .sorted { ($0.percentage ?? 0) < ($1.percentage ?? 0) }
         counted.formUnion(reached.map(\.event))
         return reached

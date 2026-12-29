@@ -11,13 +11,17 @@ extension HabitStore {
         TriggerProgress(day: today, habits: trackedHabits())
     }
 
-    /// Called after each log. A habit that has just become complete for today sends its own signal and those
-    /// of the percentages it has reached (TRG-02, TRG-03). A partial log or an earlier day sends none.
+    /// Called after each log. A habit that has just become complete for today sends its own signal (TRG-02).
+    /// A log that does more of a habit, also a part of it, sends those of the percentages it has reached
+    /// (TRG-03). A log that takes something away, or is for an earlier day, sends none.
     func checkTriggers(_ habit: Habit, day: LocalDay, before: HabitHistory) {
-        guard day == today, settings.triggers.countOn > 0,
-              !before.progress(on: day).isComplete, history(of: habit).progress(on: day).isComplete else { return }
+        guard day == today, settings.triggers.countOn > 0 else { return }
+        let after = history(of: habit)
+        let measure = after.rules.version(on: day).tracking.measure
+        let old = before.progress(on: day), new = after.progress(on: day)
+        guard new.share(measure: measure) > old.share(measure: measure) else { return }
         var triggers = settings.triggers
-        let reached = triggers.completed(habit.id, progress: triggerProgress)
+        let reached = triggers.logged(habit.id, completes: new.isComplete, progress: triggerProgress)
         settings.triggers = triggers
         if !reached.isEmpty { onSignals(reached) }
     }

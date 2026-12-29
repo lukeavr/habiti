@@ -116,6 +116,12 @@ public struct OccurrenceProgress: Sendable, Hashable {
         return Double(doneSlots.count) / Double(slotCount)
     }
 
+    /// How much of the occurrence is done, from 0 to 1, for the percentage triggers (TRG-04): 10 of 20 pages
+    /// is 0.5, and so is 1 of 2 times. Unlike the circle, it is 1 whenever the occurrence is complete.
+    public func share(measure: Measure?) -> Double {
+        isComplete ? 1 : fraction(measure: measure)
+    }
+
     /// Whether one slot is done.
     public func isDone(slot: WallClockTime?) -> Bool {
         doneSlots.contains(slot)
