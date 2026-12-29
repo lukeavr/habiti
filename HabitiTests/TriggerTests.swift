@@ -68,19 +68,42 @@ struct TriggerTests {
         let gym = add("Gym", to: store)
         store.addTrigger(.habitCompleted(read.id))
         store.addTrigger(.habitCompleted(walk.id))
-        store.addTrigger(.percentageReached(50))
+        store.addTrigger(.percentageReached(60))
 
         store.perform(.addAmount(10), on: read, day: store.today)
         complete(walk, in: store, daysAgo: 1)
         #expect(sent.texts.isEmpty)
         complete(gym, in: store)
-        #expect(sent.texts.isEmpty, "1 of 3 is 33%")
-        // Now 1 of 2 is done, but only because of the pause.
+        #expect(sent.texts.isEmpty, "1.5 of 3 is 50%")
+        // Now 1.5 of 2 is done, but only because of the pause.
         store.pause(walk, from: store.today, until: nil)
         #expect(store.trackedHabits().filter { $0.counts(on: store.today, today: store.today) }.count == 2)
         #expect(sent.texts.isEmpty)
         store.archive(read)
         #expect(sent.texts.isEmpty)
+    }
+
+    /// M4-115, M4-116.
+    @Test func partOfAHabitCountsForItsPart() throws {
+        let (store, sent) = try make()
+        let simple = ["Walk", "Gym", "Water", "Stretch"].map { add($0, to: store) }
+        let read = add("Read", to: store, target: 20)
+        store.addTrigger(.habitCompleted(read.id))
+        for percentage in [80, 90, 100] { store.addTrigger(.percentageReached(percentage)) }
+
+        simple.forEach { complete($0, in: store) }
+        #expect(sent.texts == ["Habiti: Today reached 80%"])
+        store.perform(.addAmount(9), on: read, day: store.today)
+        #expect(sent.texts.count == 1)
+        store.perform(.addAmount(1), on: read, day: store.today)
+        #expect(sent.texts.last == "Habiti: Today reached 90%")
+        // Less, and then more again.
+        store.saveLog(for: read, day: store.today, newTotal: 5, done: nil, slot: nil, note: "")
+        store.saveLog(for: read, day: store.today, newTotal: 15, done: nil, slot: nil, note: "")
+        #expect(sent.texts.count == 2)
+        #expect(Statistics.completion(of: store.trackedHabits(), range: store.today...store.today, today: store.today).percentage == 80, "Everything else counts completed habits")
+        store.perform(.addAmount(5), on: read, day: store.today)
+        #expect(Array(sent.texts.dropFirst(2)) == ["Habiti: Read completed", "Habiti: Today reached 100%"])
     }
 
     /// TRG-06, M4-56, TRG-11.

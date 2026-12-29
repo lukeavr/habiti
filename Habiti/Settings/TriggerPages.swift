@@ -119,7 +119,7 @@ struct AddTriggerPage: View {
             } footer: {
                 Text(kind == .habit
                      ? "Runs when the habit becomes complete for today, at most once a day."
-                     : "Runs when this share of today's habits is done, at most once a day.")
+                     : "Runs when this share of today's habits is done, at most once a day. Part of a habit counts too: 10 of 20 pages is half a habit.")
             }
             Section {
                 switch kind {
